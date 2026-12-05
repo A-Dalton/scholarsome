@@ -8,25 +8,39 @@ export class SrsReviewHistoryEntryEntity {
     rating: number;
 
   @ApiProperty({
-    description: "State of the card at the time of the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning)",
+    description: "State of the card before the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning)",
     example: 2
   })
     state: number;
 
   @ApiProperty({
-    description: "ISO 8601 encoded time of the review",
-    example: "1970-01-01T00:00:00.000Z"
+    description: "Schedule status of the card before the review (new, learning, review)",
+    example: "review"
   })
-    review: string;
+    scheduleStatus: string;
 
   @ApiProperty({
-    description: "ISO 8601 encoded time for when the card was scheduled to be reviewed next",
+    description: "ISO 8601 encoded time of the actual review",
     example: "1970-01-01T00:00:00.000Z"
   })
-    due: string;
+    reviewTime: string;
 
   @ApiProperty({
-    description: "Amount of days the card was scheduled into the future",
+    description: "ISO 8601 encoded pre-review due date, or null for legacy logs",
+    example: "1970-01-01T00:00:00.000Z",
+    nullable: true
+  })
+    dueAt: string | null;
+
+  @ApiProperty({
+    description: "ISO 8601 encoded pre-review last review time, or null",
+    example: "1970-01-01T00:00:00.000Z",
+    nullable: true
+  })
+    lastReviewAt: string | null;
+
+  @ApiProperty({
+    description: "Amount of days the card was scheduled into the future before the review",
     example: 0
   })
     scheduledDays: number;
@@ -44,7 +58,7 @@ export class SrsCardReviewInfoEntity {
     example: "1970-01-01T00:00:00.000Z",
     nullable: true
   })
-    due: string | null;
+    dueAt: string | null;
 
   @ApiProperty({
     description: "Current state of the card (0 = New, 1 = Learning, 2 = Review, 3 = Relearning), where New is also returned for cards that have never been reviewed, or null when the state could not be determined",
@@ -52,6 +66,13 @@ export class SrsCardReviewInfoEntity {
     nullable: true
   })
     state: number | null;
+
+  @ApiProperty({
+    description: "Current schedule status (new, learning, review), or null when the state could not be determined",
+    example: "review",
+    nullable: true
+  })
+    scheduleStatus: string | null;
 
   @ApiProperty({
     description: "Amount of times the card has been forgotten",
@@ -64,7 +85,7 @@ export class SrsCardReviewInfoEntity {
     example: "1970-01-01T00:00:00.000Z",
     nullable: true
   })
-    lastReview: string | null;
+    lastReviewAt: string | null;
 
   @ApiProperty({
     description: "Amount of reviews the card has received in total",

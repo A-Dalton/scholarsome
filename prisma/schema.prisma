@@ -30,7 +30,7 @@ model User {
   // SRS review cadence selected by the user in the settings, used to show the current option in the UI
   srsCadence SrsCadence @default(ONCE_PER_DAY)
 
-  // SRS parameters (ts-fsrs `FSRSParameters`) and the source of truth for scheduling;
+  // SRS parameters (ts-fsrs v6 scheduler configuration) and the source of truth for scheduling;
   // rewritten whenever the user selects a cadence, so the columns always match the preset
   srsRequestRetention Float   @default(0.96)
   srsMaximumInterval  Int     @default(60)
@@ -111,21 +111,21 @@ model Card {
   @@index([setId])
 }
 
-// SRS state of a card (ts-fsrs `Card`) stored per user, as the same card can be studied by multiple users
+// SRS state of a card (ts-fsrs v6 `Card`) stored per user, as the same card can be studied by multiple users
 model CardSrsState {
   id            String    @id @default(uuid())
   userId        String
   cardId        String
-  due           DateTime
+  dueAt         DateTime
   stability     Float
   difficulty    Float
-  elapsedDays   Float
   scheduledDays Int
-  learningSteps Int
+  learningStep  Int
   reps          Int
   lapses        Int
   state         Int
-  lastReview    DateTime?
+  scheduleStatus String
+  lastReviewAt  DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -133,12 +133,13 @@ model CardSrsState {
   card Card @relation(fields: [cardId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@unique([userId, cardId])
-  @@index([userId, due])
+  @@index([userId, dueAt])
   @@index([cardId])
 }
 
-// History of every SRS review of a card (ts-fsrs `ReviewLog`) stored per user,
-// used for statistics and enabling rollback and reschedule
+// History of every SRS review of a card (ts-fsrs v6 `revlog`) stored per user,
+// used for statistics. Historical v5 logs do not necessarily contain a full
+// pre-review snapshot, so they are not used as rollback inputs.
 model CardSrsReviewLog {
   id              String   @id @default(uuid())
   userId          String
@@ -146,14 +147,14 @@ model CardSrsReviewLog {
   setId           String
   rating          Int
   state           Int
-  due             DateTime
+  scheduleStatus  String
+  dueAt           DateTime?
+  lastReviewAt    DateTime?
+  reviewTime      DateTime
   stability       Float
   difficulty      Float
-  elapsedDays     Float
-  lastElapsedDays Float
   scheduledDays   Int
-  learningSteps   Int
-  review          DateTime
+  learningStep    Int
   createdAt       DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)

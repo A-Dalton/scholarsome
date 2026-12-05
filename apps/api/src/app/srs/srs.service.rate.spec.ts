@@ -6,16 +6,17 @@ import { SrsService } from "./srs.service";
 describe("SrsService - rate", () => {
   let srsService: SrsService;
   let stateRow: {
-    due: Date,
+    cardId: string,
+    dueAt: Date,
     stability: number,
     difficulty: number,
-    elapsedDays: number,
     scheduledDays: number,
-    learningSteps: number,
+    learningStep: number,
     reps: number,
     lapses: number,
     state: number,
-    lastReview: Date | null
+    scheduleStatus: string,
+    lastReviewAt: Date | null
   } | null;
 
   const prisma = {
@@ -78,23 +79,24 @@ describe("SrsService - rate", () => {
     let lastReview = new Date("2026-10-01T00:00:00Z");
 
     for (const rating of ratings) {
-      if (stateRow) jest.setSystemTime(stateRow.due);
+      if (stateRow) jest.setSystemTime(stateRow.dueAt);
 
       const result = await srsService.rate("user-1", "card-1", rating);
       if (!result) throw new Error("rate returned null");
 
-      lastReview = new Date(result.srs.last_review as string);
+      lastReview = new Date(result.srs.lastReviewAt as string);
       stateRow = {
-        due: new Date(result.srs.due),
+        cardId: "card-1",
+        dueAt: new Date(result.srs.dueAt),
         stability: result.srs.stability,
         difficulty: result.srs.difficulty,
-        elapsedDays: result.srs.elapsed_days,
-        scheduledDays: result.srs.scheduled_days,
-        learningSteps: result.srs.learning_steps,
+        scheduledDays: result.srs.scheduledDays,
+        learningStep: result.srs.learningStep,
         reps: result.srs.reps,
         lapses: result.srs.lapses,
         state: result.srs.state as number,
-        lastReview: result.srs.last_review ? new Date(result.srs.last_review) : null
+        scheduleStatus: result.srs.scheduleStatus,
+        lastReviewAt: result.srs.lastReviewAt ? new Date(result.srs.lastReviewAt) : null
       };
     }
 
@@ -102,7 +104,7 @@ describe("SrsService - rate", () => {
 
     return {
       state: stateRow.state,
-      delayHours: (stateRow.due.getTime() - lastReview.getTime()) / 3600000
+      delayHours: (stateRow.dueAt.getTime() - lastReview.getTime()) / 3600000
     };
   }
 

@@ -1,48 +1,201 @@
-const fsrs = require("ts-fsrs");
-const { fsrs: FSRS, createEmptyCard, Rating, State, StrategyMode, ConvertStepUnitToMinutes } = fsrs;
+const tsfsrs = require("ts-fsrs");
+const {
+  ConvertStepUnitToMinutes,
+  dateChrono,
+  defineMiddleware,
+  defineScheduler,
+  Rating,
+  State
+} = tsfsrs;
+const {
+  learningStepFieldsSchema,
+  learningStepsConfigSchema,
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware,
+  schedulerScheduledDaysMiddleware,
+  schedulerStatsMiddleware
+} = require("ts-fsrs/middlewares");
+const { FSRS6Model, FSRS6_DEFAULT_WEIGHTS, migrateFSRS6Parameters } = require("ts-fsrs/models/fsrs-6");
 
-function customLearning(params, state, curStep) {
-  const steps = state === State.Relearning || state === State.Review ? params.relearning_steps : params.learning_steps;
-  if (steps.length === 0 || curStep >= steps.length) return {};
-  const toMin = ConvertStepUnitToMinutes;
-  const result = {};
-  if (state === State.Review) {
-    result[Rating.Again] = { scheduled_minutes: toMin(steps[0]), next_step: 0 };
-    return result;
-  }
-  result[Rating.Again] = { scheduled_minutes: toMin(steps[0]), next_step: 0 };
+function customLearningSteps(config, state, currentStep) {
+  const steps = state === State.Relearning || state === State.Review ? config.relearningSteps : config.learningSteps;
+  if (steps.length === 0 || currentStep >= steps.length) return {};
+
+  const firstMinutes = ConvertStepUnitToMinutes(steps[0]);
+  const result = {
+    [Rating.Again]: { intervalDays: firstMinutes / 1440, nextStep: 0 }
+  };
+
+  if (state === State.Review) return result;
+
   if (steps.length === 1) {
-    result[Rating.Hard] = { scheduled_minutes: Math.round(toMin(steps[0]) * 1.5), next_step: 0 };
+    result[Rating.Hard] = {
+      intervalDays: Math.round(firstMinutes * 1.5) / 1440,
+      nextStep: 0
+    };
     return result;
   }
-  const nextStep = curStep + 1;
+
+  const nextStep = currentStep + 1;
   if (nextStep < steps.length) {
-    const cur = toMin(steps[curStep]);
-    const next = toMin(steps[nextStep]);
-    result[Rating.Hard] = { scheduled_minutes: Math.round((cur + next) / 2), next_step: nextStep };
-    result[Rating.Good] = { scheduled_minutes: next, next_step: nextStep };
+    const currentMinutes = ConvertStepUnitToMinutes(steps[currentStep]);
+    const nextMinutes = ConvertStepUnitToMinutes(steps[nextStep]);
+    result[Rating.Hard] = {
+      intervalDays: Math.round((currentMinutes + nextMinutes) / 2) / 1440,
+      nextStep
+    };
+    result[Rating.Good] = {
+      intervalDays: nextMinutes / 1440,
+      nextStep
+    };
   } else {
-    result[Rating.Hard] = { scheduled_minutes: 0, next_step: steps.length };
-    result[Rating.Good] = { scheduled_minutes: 0, next_step: steps.length };
+    result[Rating.Hard] = { intervalDays: 0, nextStep: steps.length };
+    result[Rating.Good] = { intervalDays: 0, nextStep: steps.length };
   }
+
   return result;
 }
 
+function nextLearningState(state) {
+  if (state === State.New) return State.Learning;
+  if (state === State.Review) return State.Relearning;
+  return state;
+}
+
+const customLearningStepsMiddleware = defineMiddleware({
+  name: Symbol("scholarsome-learning-steps"),
+  schema: {
+    config: learningStepsConfigSchema,
+    card: learningStepFieldsSchema,
+    revlog: learningStepFieldsSchema
+  },
+  defaultValue: {
+    card() {
+      return { learningStep: 0 };
+    }
+  },
+  handlers: {
+    nextInterval(ctx, next) {
+      if (!ctx.config.enableShortTerm) {
+        next();
+        return;
+      }
+
+      const steps = customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep);
+      const candidate = ctx.candidate;
+      const modelNextInterval = candidate.nextInterval;
+      candidate.nextInterval = (memoryState, desiredRetention) => {
+        const grade = candidate.findGrade(memoryState);
+        const step = grade === undefined ? undefined : steps[grade];
+        if (step !== undefined && step.intervalDays > 0) return step.intervalDays;
+        return modelNextInterval(memoryState, desiredRetention);
+      };
+
+      next();
+      const step = steps[ctx.input.grade];
+      if (step !== undefined && step.intervalDays > 0) {
+        ctx.scheduledDays = step.intervalDays;
+        return;
+      }
+      if (ctx.input.card.state !== State.Review) {
+        ctx.scheduledDays = modelNextInterval(
+          candidate.step(ctx.input.grade),
+          candidate.desiredRetention[ctx.input.grade]
+        );
+      }
+    },
+    review(ctx, next) {
+      const steps = ctx.config.enableShortTerm
+        ? customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep)
+        : {};
+      next();
+
+      const step = steps[ctx.input.grade];
+      ctx.result.revlog.learningStep = ctx.input.card.learningStep;
+      ctx.result.card.learningStep = 0;
+
+      if (step !== undefined && step.intervalDays > 0 && step.intervalDays < ctx.config.graduatingInterval) {
+        ctx.result.card.state = nextLearningState(ctx.input.card.state);
+        ctx.result.card.scheduleStatus = "learning";
+        ctx.result.card.learningStep = Math.max(0, step.nextStep);
+      } else {
+        ctx.result.card.state = State.Review;
+        ctx.result.card.scheduleStatus = "review";
+      }
+    },
+    rollback(ctx, next) {
+      next();
+      ctx.result.card.learningStep = ctx.input.revlog.learningStep;
+    }
+  }
+});
+
+const definition = defineScheduler({
+  model: FSRS6Model,
+  chrono: dateChrono
+}).use(
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerStatsMiddleware,
+  schedulerScheduledDaysMiddleware,
+  customLearningStepsMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware
+);
+
+function make(retention = 0.9) {
+  return definition.create({
+    config: {
+      weights: migrateFSRS6Parameters(FSRS6_DEFAULT_WEIGHTS),
+      fractionalDays: false,
+      enableShortTerm: true,
+      numRelearningSteps: 1,
+      desiredRetention: retention,
+      learningSteps: ["23h", "1d"],
+      relearningSteps: ["23h"],
+      graduatingInterval: 1,
+      allowModelOverride: false,
+      enableFuzz: false,
+      maximumInterval: 36500,
+      clearStatsOnForget: false
+    }
+  });
+}
+
 function sim(history, retention) {
-  const p = fsrs.generatorParameters({ enable_short_term: true, learning_steps: ["23h", "1d"], relearning_steps: ["23h"], request_retention: retention });
-  const s = FSRS(p);
-  s.useStrategy(StrategyMode.LEARNING_STEPS, customLearning);
-  let card = createEmptyCard(new Date("2026-10-01T00:00:00Z"));
+  const scheduler = make(retention);
+  let card = scheduler.newCard({ now: new Date("2026-10-01T00:00:00Z"), cardId: "sim-card" });
   let t = new Date("2026-10-01T00:00:00Z");
   const out = [];
+
   history.forEach((rating, i) => {
-    if (i > 0) t = new Date(card.due.getTime());
-    const r = s.next(card, t, rating);
-    card = r.card;
-    out.push({ i: i + 1, rating, state: card.state, steps: card.learning_steps, dueDays: (card.due - t) / 86400000, stab: card.stability });
+    if (i > 0) t = new Date(card.dueAt.getTime());
+
+    const result = scheduler.review({ card, now: t, grade: rating });
+    card = result.card;
+    out.push({
+      i: i + 1,
+      rating,
+      state: card.state,
+      steps: card.learningStep,
+      dueDays: (card.dueAt - t) / 86400000,
+      stab: card.stability
+    });
   });
+
   console.log("retention", retention);
-  out.forEach((o) => console.log(o.i, o.rating === 1 ? "Again" : o.rating === 2 ? "Hard" : "Good", o.state, o.steps, "dueDays", o.dueDays.toFixed(1), "stab", o.stab.toFixed(2)));
+  out.forEach((o) => {
+    console.log(
+      o.i,
+      o.rating === 1 ? "Again" : o.rating === 2 ? "Hard" : "Good",
+      o.state,
+      o.steps,
+      "dueDays", o.dueDays.toFixed(1),
+      "stab", o.stab.toFixed(2)
+    );
+  });
   console.log();
 }
 

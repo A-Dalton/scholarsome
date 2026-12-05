@@ -33,20 +33,25 @@ export enum SrsState {
 }
 
 /**
- * Serializable representation of a ts-fsrs `Card` (the scheduling state of a card).
- * Dates are ISO 8601 encoded strings.
+ * Schedule status of a card in the ts-fsrs v6 scheduler.
+ */
+export type SrsScheduleStatus = "new" | "learning" | "review";
+
+/**
+ * Serializable representation of a ts-fsrs v6 scheduler card (the scheduling
+ * state of a card). Dates are ISO 8601 encoded strings.
  */
 export interface SrsCardState {
-  due: string;
+  dueAt: string;
   stability: number;
   difficulty: number;
-  elapsed_days: number;
-  scheduled_days: number;
+  scheduledDays: number;
   reps: number;
   lapses: number;
-  learning_steps: number;
+  learningStep: number;
   state: SrsState;
-  last_review: string | null;
+  scheduleStatus: SrsScheduleStatus;
+  lastReviewAt: string | null;
 }
 
 /**
@@ -99,21 +104,28 @@ export interface SrsReviewData {
 }
 
 /**
- * A single review of a card, part of its review history
+ * A single review of a card, part of its review history.
+ * Historical v5 logs may not have a full pre-review snapshot, so `dueAt` and
+ * `lastReviewAt` can be null for those entries.
  */
 export interface SrsReviewHistoryEntry {
   rating: SrsRating;
   state: SrsState;
+  scheduleStatus: SrsScheduleStatus;
   /**
-   * ISO 8601 encoded time of the review
+   * ISO 8601 encoded time of the actual review
    */
-  review: string;
+  reviewTime: string;
   /**
-   * ISO 8601 encoded time for when the card was scheduled to be reviewed next
+   * ISO 8601 encoded pre-review due date, or null for legacy v5 logs
    */
-  due: string;
+  dueAt: string | null;
   /**
-   * Amount of days the card was scheduled into the future
+   * ISO 8601 encoded pre-review last review time, or null
+   */
+  lastReviewAt: string | null;
+  /**
+   * Amount of days the card was scheduled into the future before the review
    */
   scheduledDays: number;
 }
@@ -127,12 +139,16 @@ export interface SrsCardReviewInfo {
   /**
    * ISO 8601 encoded time for when the card is due next, or null when the card was never scheduled
    */
-  due: string | null;
+  dueAt: string | null;
   /**
    * Current state of the card, where New is also returned for cards that have
    * never been reviewed, or null when the state could not be determined
    */
   state: SrsState | null;
+  /**
+   * Current schedule status, or null when the state could not be determined
+   */
+  scheduleStatus: SrsScheduleStatus | null;
   /**
    * Amount of times the card has been forgotten
    */
@@ -140,7 +156,7 @@ export interface SrsCardReviewInfo {
   /**
    * ISO 8601 encoded time of the last review, or null
    */
-  lastReview: string | null;
+  lastReviewAt: string | null;
   /**
    * Amount of reviews the card has received in total, which can exceed the
    * amount of entries of the review history as the latter is capped

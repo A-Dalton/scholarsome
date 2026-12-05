@@ -31,8 +31,8 @@ export class CardReviewInfoContentComponent {
    * @param info Review information of the card
    */
   protected duePillClass(info: SrsCardReviewInfo): "due-now" | "due-later" | "due-new" | "due-none" {
-    if (!info.due) return info.state === SrsState.New ? "due-new" : "due-none";
-    return new Date(info.due).getTime() <= Date.now() ? "due-now" : "due-later";
+    if (!info.dueAt) return info.state === SrsState.New ? "due-new" : "due-none";
+    return new Date(info.dueAt).getTime() <= Date.now() ? "due-now" : "due-later";
   }
 
   /**
@@ -41,9 +41,9 @@ export class CardReviewInfoContentComponent {
    * @param info Review information of the card
    */
   protected duePillText(info: SrsCardReviewInfo): string {
-    if (!info.due) return info.state === SrsState.New ? "New" : "Not scheduled";
+    if (!info.dueAt) return info.state === SrsState.New ? "New" : "Not scheduled";
 
-    const diff = new Date(info.due).getTime() - Date.now();
+    const diff = new Date(info.dueAt).getTime() - Date.now();
     if (diff <= 0) return "Due now";
     return "Due in " + this.humanizeDuration(diff);
   }
@@ -51,10 +51,10 @@ export class CardReviewInfoContentComponent {
   /**
    * Whether a due date of a card has passed
    *
-   * @param due ISO 8601 encoded due date of the card
+   * @param dueAt ISO 8601 encoded due date of the card
    */
-  protected isDue(due: string | null): boolean {
-    return !!due && new Date(due).getTime() <= Date.now();
+  protected isDue(dueAt: string | null): boolean {
+    return !!dueAt && new Date(dueAt).getTime() <= Date.now();
   }
 
   /**
@@ -170,10 +170,10 @@ export class CardReviewInfoContentComponent {
       return "calc((100% - " + this.historyBarWidth + "px) * 0.5)";
     }
 
-    const times = info.history.map((e) => new Date(e.review).getTime());
+    const times = info.history.map((e) => new Date(e.reviewTime).getTime());
     const first = Math.min(...times);
     const span = Math.max(...times) - first;
-    const fraction = span > 0 ? (new Date(entry.review).getTime() - first) / span : 0;
+    const fraction = span > 0 ? (new Date(entry.reviewTime).getTime() - first) / span : 0;
     return "calc((100% - " + this.historyBarWidth + "px) * " + fraction.toFixed(6) + ")";
   }
 
