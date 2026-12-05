@@ -6,12 +6,192 @@ import {
   SrsQueueData,
   SrsRating,
   SrsReviewData,
+  SrsScheduleStatus,
   SrsSetReviewInfoData,
   SrsState,
   SrsUpcomingBuckets
 } from "@scholarsome/shared";
-import { ConvertStepUnitToMinutes, createEmptyCard, fsrs, generatorParameters, Rating, State, StrategyMode, type Card, type FSRSParameters, type Grade, type RecordLogItem, type Steps, type TLearningStepsStrategy } from "ts-fsrs";
+import {
+  ConvertStepUnitToMinutes,
+  dateChrono,
+  defineMiddleware,
+  defineScheduler,
+  Rating,
+  State,
+  type Grade,
+  type StepUnit
+} from "ts-fsrs";
+import {
+  learningStepFieldsSchema,
+  learningStepsConfigSchema,
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware,
+  schedulerScheduledDaysMiddleware,
+  schedulerStatsMiddleware
+} from "ts-fsrs/middlewares";
+import { FSRS6_DEFAULT_WEIGHTS, FSRS6Model, migrateFSRS6Parameters } from "ts-fsrs/models/fsrs-6";
 import { PrismaService } from "../providers/database/prisma/prisma.service";
+
+type CustomLearningStep = {
+  intervalDays: number;
+  nextStep: number;
+};
+
+// The scheduler exposes the interval cache as a readonly property in its public
+// type, but the middleware contract intentionally updates it in place.
+type MutableReviewCandidate = {
+  nextInterval: (memoryState: Readonly<Record<string, unknown>>, desiredRetention: number) => number;
+  step: (grade: Grade) => Readonly<Record<string, unknown>>;
+  findGrade: (memoryState: Readonly<Record<string, unknown>>) => Grade | undefined;
+  desiredRetention: Record<Grade, number>;
+};
+
+/**
+ * Reproduces the application's v5 learning-steps strategy: a card rated
+ * "Took a while" advances to the next step (or repeats a single step with a
+ * 1.5x delay), while a card rated "Knew right away" advances through the steps.
+ * At the last step both ratings graduate with the FSRS model interval.
+ */
+function customLearningSteps(
+  config: { learningSteps: ReadonlyArray<StepUnit>, relearningSteps: ReadonlyArray<StepUnit> },
+  state: State,
+  currentStep: number
+): Partial<Record<Grade, CustomLearningStep>> {
+  const steps = state === State.Relearning || state === State.Review ? config.relearningSteps : config.learningSteps;
+  if (steps.length === 0 || currentStep >= steps.length) return {};
+
+  const firstMinutes = ConvertStepUnitToMinutes(steps[0]);
+  const result: Partial<Record<Grade, CustomLearningStep>> = {
+    [Rating.Again]: { intervalDays: firstMinutes / 1440, nextStep: 0 }
+  };
+
+  if (state === State.Review) return result;
+
+  if (steps.length === 1) {
+    result[Rating.Hard] = {
+      intervalDays: Math.round(firstMinutes * 1.5) / 1440,
+      nextStep: 0
+    };
+    return result;
+  }
+
+  const nextStep = currentStep + 1;
+  if (nextStep < steps.length) {
+    const currentMinutes = ConvertStepUnitToMinutes(steps[currentStep]);
+    const nextMinutes = ConvertStepUnitToMinutes(steps[nextStep]);
+    result[Rating.Hard] = {
+      intervalDays: Math.round((currentMinutes + nextMinutes) / 2) / 1440,
+      nextStep
+    };
+    result[Rating.Good] = {
+      intervalDays: nextMinutes / 1440,
+      nextStep
+    };
+  } else {
+    result[Rating.Hard] = { intervalDays: 0, nextStep: steps.length };
+    result[Rating.Good] = { intervalDays: 0, nextStep: steps.length };
+  }
+
+  return result;
+}
+
+function nextLearningState(state: State): State {
+  if (state === State.New) return State.Learning;
+  if (state === State.Review) return State.Relearning;
+  return state;
+}
+
+const customLearningStepsMiddleware = defineMiddleware({
+  name: Symbol("scholarsome-learning-steps"),
+  schema: {
+    config: learningStepsConfigSchema,
+    card: learningStepFieldsSchema,
+    revlog: learningStepFieldsSchema
+  },
+  defaultValue: {
+    card() {
+      return { learningStep: 0 };
+    }
+  },
+  handlers: {
+    nextInterval(ctx, next) {
+      if (!ctx.config.enableShortTerm) {
+        next();
+        return;
+      }
+
+      const steps = customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep);
+      const candidate = ctx.candidate as MutableReviewCandidate;
+      const modelNextInterval = candidate.nextInterval;
+      candidate.nextInterval = (memoryState, desiredRetention) => {
+        const grade = candidate.findGrade(memoryState);
+        const step = grade === undefined ? undefined : steps[grade];
+        if (step !== undefined && step.intervalDays > 0) return step.intervalDays;
+        return modelNextInterval(memoryState, desiredRetention);
+      };
+
+      next();
+      const step = steps[ctx.input.grade];
+      if (step !== undefined && step.intervalDays > 0) {
+        ctx.scheduledDays = step.intervalDays;
+        return;
+      }
+
+      // v5 applied the model interval directly for non-Review cards with no
+      // applicable learning step. Do not apply the Review-state monotonic
+      // interval policy to New/Learning/Relearning cards.
+      if (ctx.input.card.state !== State.Review) {
+        ctx.scheduledDays = modelNextInterval(
+          candidate.step(ctx.input.grade),
+          candidate.desiredRetention[ctx.input.grade]
+        );
+      }
+    },
+    review(ctx, next) {
+      const steps = ctx.config.enableShortTerm
+        ? customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep)
+        : {};
+      next();
+
+      const step = steps[ctx.input.grade];
+      ctx.result.revlog.learningStep = ctx.input.card.learningStep;
+      ctx.result.card.learningStep = 0;
+
+      if (step !== undefined && step.intervalDays > 0 && step.intervalDays < ctx.config.graduatingInterval) {
+        ctx.result.card.state = nextLearningState(ctx.input.card.state);
+        ctx.result.card.scheduleStatus = "learning";
+        ctx.result.card.learningStep = Math.max(0, step.nextStep);
+      } else {
+        ctx.result.card.state = State.Review;
+        ctx.result.card.scheduleStatus = "review";
+      }
+    },
+    rollback(ctx, next) {
+      next();
+      ctx.result.card.learningStep = ctx.input.revlog.learningStep;
+    }
+  }
+});
+
+export const schedulerDefinition = defineScheduler({
+  model: FSRS6Model,
+  chrono: dateChrono
+}).use(
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerStatsMiddleware,
+  schedulerScheduledDaysMiddleware,
+  customLearningStepsMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware
+);
+
+export type Scheduler = ReturnType<typeof schedulerDefinition.create>;
+export type Card = ReturnType<Scheduler["newCard"]>;
+export type Revlog = ReturnType<Scheduler["review"]>["revlog"];
+type SchedulerConfigInput = Parameters<typeof schedulerDefinition.create>[0]["config"];
 
 @Injectable()
 export class SrsService {
@@ -138,86 +318,18 @@ export class SrsService {
    * Default SRS steps for cases where the values stored on the user are invalid,
    * matching the column defaults of the ONCE_PER_DAY cadence
    */
-  private readonly defaultLearningSteps: Steps = ["23h", "1d"];
-  private readonly defaultRelearningSteps: Steps = ["23h"];
+  private readonly defaultLearningSteps: StepUnit[] = ["23h", "1d"];
+  private readonly defaultRelearningSteps: StepUnit[] = ["23h"];
 
   /**
-   * Learning-steps strategy that lets a card rated "Took a while" advance
-   * through the learning steps instead of staying on the same step forever.
-   * The step delay is the midpoint between the current and next step, and once
-   * the last step is reached the card graduates with the FSRS-computed interval.
-   * The default ts-fsrs strategy keeps "Hard" on the current step, which leaves
-   * cards rated only "Took a while" in Learning/Relearning indefinitely.
-   */
-  private readonly learningStepsStrategy: TLearningStepsStrategy = (parameters, state, currentStep) => {
-    const steps = state === State.Relearning || state === State.Review ? parameters.relearning_steps : parameters.learning_steps;
-    if (steps.length === 0 || currentStep >= steps.length) return {};
-
-    const firstStep = ConvertStepUnitToMinutes(steps[0]);
-    const result: Partial<Record<Grade, ReturnType<typeof this.learningStepInfo>>> = {};
-
-    if (state === State.Review) {
-      // "Don't know" on a review card enters the relearning step
-      result[Rating.Again] = this.learningStepInfo(firstStep, 0);
-      return result;
-    }
-
-    result[Rating.Again] = this.learningStepInfo(firstStep, 0);
-
-    // a single step repeats itself with a 1.5x delay when rated "Took a while",
-    // matching the ts-fsrs behavior for relearning steps
-    if (steps.length === 1) {
-      result[Rating.Hard] = this.learningStepInfo(Math.round(firstStep * 1.5), 0);
-      return result;
-    }
-
-    const nextStep = currentStep + 1;
-    if (nextStep < steps.length) {
-      const currentMinutes = ConvertStepUnitToMinutes(steps[currentStep]);
-      const nextMinutes = ConvertStepUnitToMinutes(steps[nextStep]);
-      result[Rating.Hard] = this.learningStepInfo(Math.round((currentMinutes + nextMinutes) / 2), nextStep);
-      result[Rating.Good] = this.learningStepInfo(nextMinutes, nextStep);
-    } else {
-      // at the last step, both "Took a while" and "Knew right away" graduate
-      result[Rating.Hard] = this.learningStepInfo(0, steps.length);
-      result[Rating.Good] = this.learningStepInfo(0, steps.length);
-    }
-
-    return result;
-  };
-
-  /**
-   * Building block of the learning-steps strategy, with the snake_case field
-   * names used by ts-fsrs
-   */
-  private learningStepInfo(scheduledMinutes: number, nextStep: number) {
-    return {
-      ["scheduled_minutes"]: scheduledMinutes,
-      ["next_step"]: nextStep
-    };
-  }
-
-  /**
-   * Builds the scheduler with the custom learning-steps strategy applied
-   *
-   * @param parameters Complete `FSRSParameters` of the user
-   *
-   * @returns ts-fsrs scheduler
-   */
-  private buildScheduler(parameters: FSRSParameters) {
-    const scheduler = fsrs(parameters);
-    scheduler.useStrategy(StrategyMode.LEARNING_STEPS, this.learningStepsStrategy);
-    return scheduler;
-  }
-
-  /**
-   * Builds the ts-fsrs parameters of a user from the columns stored on the user
+   * Builds an independent scheduler instance for one user's configuration.
+   * The reusable scheduler definition is kept at module scope.
    *
    * @param user User object containing the SRS parameter columns
    *
-   * @returns Complete `FSRSParameters` object, with defaults filled in for invalid values
+   * @returns ts-fsrs v6 scheduler
    */
-  private buildParameters(user: {
+  private buildScheduler(user: {
     srsRequestRetention: number | null,
     srsMaximumInterval: number | null,
     srsW: Prisma.JsonValue | null,
@@ -225,102 +337,143 @@ export class SrsService {
     srsEnableShortTerm: boolean | null,
     srsLearningSteps: Prisma.JsonValue | null,
     srsRelearningSteps: Prisma.JsonValue | null
-  }): FSRSParameters {
+  }): Scheduler {
+    return schedulerDefinition.create({ config: this.buildSchedulerConfig(user) });
+  }
+
+  /**
+   * Builds the v6 scheduler configuration from the user columns, preserving the
+   * stored FSRS-6 weights, learning steps and scheduling policy.
+   *
+   * @param user User object containing the SRS parameter columns
+   *
+   * @returns Configuration accepted by the scheduler definition
+   */
+  private buildSchedulerConfig(user: {
+    srsRequestRetention: number | null,
+    srsMaximumInterval: number | null,
+    srsW: Prisma.JsonValue | null,
+    srsEnableFuzz: boolean | null,
+    srsEnableShortTerm: boolean | null,
+    srsLearningSteps: Prisma.JsonValue | null,
+    srsRelearningSteps: Prisma.JsonValue | null
+  }): SchedulerConfigInput {
     const parsedW = this.parseJsonArray(user.srsW);
     const parsedLearningSteps = this.parseJsonArray(user.srsLearningSteps);
     const parsedRelearningSteps = this.parseJsonArray(user.srsRelearningSteps);
 
-    const isStep = (value: unknown): value is string => typeof value === "string" && /^\d+(?:m|h|d)$/.test(value);
+    const isStep = (value: unknown): value is StepUnit => typeof value === "string" && /^\d+(?:m|h|d)$/.test(value);
 
-    return generatorParameters({
-      request_retention: user.srsRequestRetention ?? undefined,
-      maximum_interval: user.srsMaximumInterval ?? undefined,
-      // an empty or invalid w array falls back to the ts-fsrs defaults
-      w: parsedW !== null && parsedW.length > 0 && parsedW.every((n) => typeof n === "number") ? parsedW as number[] : undefined,
-      enable_fuzz: user.srsEnableFuzz ?? undefined,
-      enable_short_term: user.srsEnableShortTerm ?? undefined,
-      learning_steps: parsedLearningSteps !== null && parsedLearningSteps.every(isStep) ? parsedLearningSteps as Steps : this.defaultLearningSteps,
-      relearning_steps: parsedRelearningSteps !== null && parsedRelearningSteps.every(isStep) ? parsedRelearningSteps as Steps : this.defaultRelearningSteps
+    const weights = parsedW !== null && parsedW.length > 0 && parsedW.every((n) => typeof n === "number")
+      ? migrateFSRS6Parameters(parsedW as number[])
+      : [...FSRS6_DEFAULT_WEIGHTS];
+
+    const learningSteps = parsedLearningSteps !== null && parsedLearningSteps.every(isStep)
+      ? parsedLearningSteps as StepUnit[]
+      : this.defaultLearningSteps;
+    const relearningSteps = parsedRelearningSteps !== null && parsedRelearningSteps.every(isStep)
+      ? parsedRelearningSteps as StepUnit[]
+      : this.defaultRelearningSteps;
+
+    return {
+      weights,
+      fractionalDays: false,
+      enableShortTerm: user.srsEnableShortTerm ?? true,
+      numRelearningSteps: relearningSteps.length,
+      desiredRetention: user.srsRequestRetention ?? 0.9,
+      learningSteps,
+      relearningSteps,
+      graduatingInterval: 1,
+      allowModelOverride: false,
+      enableFuzz: user.srsEnableFuzz ?? false,
+      maximumInterval: user.srsMaximumInterval ?? 36500,
+      // v5's forget() default kept counters; configure explicitly for v6 stats middleware
+      clearStatsOnForget: false
+    };
+  }
+
+  /**
+   * Converts a persisted `CardSrsState` row into a v6 scheduler card.
+   * Dates are validated by the scheduler's card schema.
+   *
+   * @param state `CardSrsState` row of the user and card
+   *
+   * @returns ts-fsrs v6 `Card` object
+   */
+  private rowToFsrsCard(state: PrismaCardSrsState): Card {
+    const scheduleStatus = state.state === SrsState.New
+      ? "new"
+      : state.state === SrsState.Review ? "review" : "learning";
+
+    return schedulerDefinition.schema.card.parse({
+      cardId: state.cardId,
+      dueAt: state.dueAt,
+      lastReviewAt: state.state === SrsState.New ? null : state.lastReviewAt,
+      stability: state.stability,
+      difficulty: state.difficulty,
+      scheduledDays: state.scheduledDays,
+      learningStep: state.state === SrsState.New || state.state === SrsState.Review ? 0 : state.learningStep,
+      reps: state.reps,
+      lapses: state.lapses,
+      state: state.state as number as State,
+      scheduleStatus
     });
   }
 
   /**
-   * Converts a persisted `CardSrsState` row into a ts-fsrs `Card`
-   *
-   * @param state `CardSrsState` row of the user and card
-   *
-   * @returns ts-fsrs `Card` object
-   */
-  private rowToFsrsCard(state: PrismaCardSrsState): Card {
-    return {
-      due: state.due,
-      stability: state.stability,
-      difficulty: state.difficulty,
-      elapsed_days: state.elapsedDays,
-      scheduled_days: state.scheduledDays,
-      learning_steps: state.learningSteps,
-      reps: state.reps,
-      lapses: state.lapses,
-      // the numeric values of `SrsState` map 1:1 to the ts-fsrs `State` enum
-      state: state.state as number as State,
-      last_review: state.lastReview ?? undefined
-    };
-  }
-
-  /**
-   * Converts a ts-fsrs `Card` into the data of a `CardSrsState` row,
+   * Converts a v6 scheduler card into the data of a `CardSrsState` row,
    * without the user and card references
    *
-   * @param card ts-fsrs `Card` object
+   * @param card ts-fsrs v6 `Card` object
    *
    * @returns Data object for creating or updating a `CardSrsState` row
    */
   private fsrsCardToStateData(card: Card): {
-    due: Date,
+    dueAt: Date,
     stability: number,
     difficulty: number,
-    elapsedDays: number,
     scheduledDays: number,
-    learningSteps: number,
+    learningStep: number,
     reps: number,
     lapses: number,
     state: number,
-    lastReview: Date | null
+    scheduleStatus: string,
+    lastReviewAt: Date | null
   } {
     return {
-      due: card.due,
+      dueAt: card.dueAt,
       stability: card.stability,
       difficulty: card.difficulty,
-      elapsedDays: card.elapsed_days,
-      scheduledDays: card.scheduled_days,
-      learningSteps: card.learning_steps,
+      scheduledDays: card.scheduledDays,
+      learningStep: card.learningStep,
       reps: card.reps,
       lapses: card.lapses,
       state: card.state as number,
-      lastReview: card.last_review ?? null
+      scheduleStatus: card.scheduleStatus,
+      lastReviewAt: card.lastReviewAt ?? null
     };
   }
 
   /**
-   * Converts a ts-fsrs `Card` into its serializable representation
+   * Converts a v6 scheduler card into its serializable representation
    *
-   * @param card ts-fsrs `Card` object
+   * @param card ts-fsrs v6 `Card` object
    *
    * @returns `SrsCardState` object
    */
   private toSrsCardState(card: Card): SrsCardState {
     return {
-      due: new Date(card.due).toISOString(),
+      dueAt: card.dueAt.toISOString(),
       stability: card.stability,
       difficulty: card.difficulty,
-      elapsed_days: card.elapsed_days,
-      scheduled_days: card.scheduled_days,
-      learning_steps: card.learning_steps,
+      scheduledDays: card.scheduledDays,
+      learningStep: card.learningStep,
       reps: card.reps,
       lapses: card.lapses,
       // the numeric values of the ts-fsrs `State` enum map 1:1 to `SrsState`
       state: card.state as number as SrsState,
-      last_review: card.last_review ? new Date(card.last_review).toISOString() : null
+      scheduleStatus: card.scheduleStatus as SrsScheduleStatus,
+      lastReviewAt: card.lastReviewAt ? card.lastReviewAt.toISOString() : null
     };
   }
 
@@ -414,12 +567,26 @@ export class SrsService {
     for (const card of uniqueCards) {
       // cards without a persisted state are treated as new cards
       const state = srsStateMap.get(card.id);
-      const fsrsCard = state ? this.rowToFsrsCard(state) : createEmptyCard(now);
+      const fsrsCard = state
+        ? this.rowToFsrsCard(state)
+        : schedulerDefinition.schema.card.parse({
+          cardId: card.id,
+          dueAt: now,
+          lastReviewAt: null,
+          stability: 0,
+          difficulty: 0,
+          scheduledDays: 0,
+          learningStep: 0,
+          reps: 0,
+          lapses: 0,
+          state: State.New,
+          scheduleStatus: "new"
+        });
 
       cardMap.set(card.id, {
         card,
         srs: this.toSrsCardState(fsrsCard),
-        due: fsrsCard.due,
+        due: fsrsCard.dueAt,
         shuffle: Math.random()
       });
     }
@@ -497,8 +664,7 @@ export class SrsService {
     });
     if (!user) return null;
 
-    const parameters = this.buildParameters(user);
-    const scheduler = this.buildScheduler(parameters);
+    const scheduler = this.buildScheduler(user);
 
     const stateRow = await this.prisma.cardSrsState.findUnique({
       where: {
@@ -508,9 +674,9 @@ export class SrsService {
         }
       }
     });
-    const currentCard = stateRow ? this.rowToFsrsCard(stateRow) : createEmptyCard(now);
+    const currentCard = stateRow ? this.rowToFsrsCard(stateRow) : scheduler.newCard({ now, cardId });
 
-    const result: RecordLogItem = scheduler.next(currentCard, now, this.toGrade(rating));
+    const result = scheduler.review({ card: currentCard, now, grade: this.toGrade(rating) });
 
     const srsState = this.toSrsCardState(result.card);
 
@@ -537,15 +703,15 @@ export class SrsService {
           cardId,
           setId: card.setId,
           rating,
-          state: result.log.state as number,
-          due: result.log.due,
-          stability: result.log.stability,
-          difficulty: result.log.difficulty,
-          elapsedDays: result.log.elapsed_days,
-          lastElapsedDays: result.log.last_elapsed_days,
-          scheduledDays: result.log.scheduled_days,
-          learningSteps: result.log.learning_steps,
-          review: result.log.review
+          state: result.revlog.state as number,
+          scheduleStatus: result.revlog.scheduleStatus,
+          dueAt: result.revlog.dueAt,
+          lastReviewAt: result.revlog.lastReviewAt,
+          reviewTime: result.revlog.reviewTime,
+          stability: result.revlog.stability,
+          difficulty: result.revlog.difficulty,
+          scheduledDays: result.revlog.scheduledDays,
+          learningStep: result.revlog.learningStep
         }
       })
     ]);
@@ -597,10 +763,11 @@ export class SrsService {
     for (const state of states) {
       info.set(state.cardId, {
         cardId: state.cardId,
-        due: state.due.toISOString(),
+        dueAt: state.dueAt.toISOString(),
         state: state.state as SrsState,
+        scheduleStatus: state.scheduleStatus as SrsScheduleStatus,
         lapses: state.lapses,
-        lastReview: state.lastReview ? state.lastReview.toISOString() : null,
+        lastReviewAt: state.lastReviewAt ? state.lastReviewAt.toISOString() : null,
         totalReviews: 0,
         againCount: 0,
         hardCount: 0,
@@ -614,7 +781,7 @@ export class SrsService {
         userId,
         setId
       },
-      orderBy: { review: "asc" }
+      orderBy: { reviewTime: "asc" }
     });
     for (const log of logs) {
       let entry = info.get(log.cardId);
@@ -624,10 +791,11 @@ export class SrsService {
         // from the logs alone
         entry = {
           cardId: log.cardId,
-          due: null,
+          dueAt: null,
           state: null,
+          scheduleStatus: null,
           lapses: 0,
-          lastReview: null,
+          lastReviewAt: null,
           totalReviews: 0,
           againCount: 0,
           hardCount: 0,
@@ -642,12 +810,14 @@ export class SrsService {
       else if (log.rating === SrsRating.Hard) entry.hardCount++;
       else entry.goodCount++;
 
-      entry.lastReview = log.review.toISOString();
+      entry.lastReviewAt = log.reviewTime.toISOString();
       entry.history.push({
         rating: log.rating,
         state: log.state as SrsState,
-        review: log.review.toISOString(),
-        due: log.due.toISOString(),
+        scheduleStatus: log.scheduleStatus as SrsScheduleStatus,
+        reviewTime: log.reviewTime.toISOString(),
+        dueAt: log.dueAt ? log.dueAt.toISOString() : null,
+        lastReviewAt: log.lastReviewAt ? log.lastReviewAt.toISOString() : null,
         scheduledDays: log.scheduledDays
       });
     }
@@ -660,10 +830,11 @@ export class SrsService {
 
       info.set(card.id, {
         cardId: card.id,
-        due: null,
+        dueAt: null,
         state: SrsState.New,
+        scheduleStatus: "new",
         lapses: 0,
-        lastReview: null,
+        lastReviewAt: null,
         totalReviews: 0,
         againCount: 0,
         hardCount: 0,

@@ -8,10 +8,11 @@ describe("CardReviewInfoContentComponent", () => {
   // of when the suite runs
   const dueSoon: SrsCardReviewInfo = {
     cardId: "card-1",
-    due: new Date(Date.now() + 3 * 86400000).toISOString(),
+    dueAt: new Date(Date.now() + 3 * 86400000).toISOString(),
     state: SrsState.Review,
+    scheduleStatus: "review",
     lapses: 1,
-    lastReview: "2026-09-08T12:30:00.000Z",
+    lastReviewAt: "2026-09-08T12:30:00.000Z",
     totalReviews: 4,
     againCount: 1,
     hardCount: 1,
@@ -20,15 +21,19 @@ describe("CardReviewInfoContentComponent", () => {
       {
         rating: SrsRating.Again,
         state: SrsState.Learning,
-        review: "2026-09-01T12:30:00.000Z",
-        due: "2026-09-01T12:30:00.000Z",
+        scheduleStatus: "learning",
+        reviewTime: "2026-09-01T12:30:00.000Z",
+        dueAt: "2026-09-01T12:30:00.000Z",
+        lastReviewAt: null,
         scheduledDays: 0
       },
       {
         rating: SrsRating.Good,
         state: SrsState.Review,
-        review: "2026-09-08T12:30:00.000Z",
-        due: "2026-09-22T12:30:00.000Z",
+        scheduleStatus: "review",
+        reviewTime: "2026-09-08T12:30:00.000Z",
+        dueAt: "2026-09-22T12:30:00.000Z",
+        lastReviewAt: "2026-09-01T12:30:00.000Z",
         scheduledDays: 14
       }
     ]
@@ -37,10 +42,11 @@ describe("CardReviewInfoContentComponent", () => {
   // A card that has never been reviewed, as returned for every card of a set
   const newCard: SrsCardReviewInfo = {
     cardId: "card-2",
-    due: null,
+    dueAt: null,
     state: SrsState.New,
+    scheduleStatus: "new",
     lapses: 0,
-    lastReview: null,
+    lastReviewAt: null,
     totalReviews: 0,
     againCount: 0,
     hardCount: 0,
@@ -76,7 +82,7 @@ describe("CardReviewInfoContentComponent", () => {
   });
 
   it("shows a card that is due as due now", () => {
-    const fixture = render({ ...dueSoon, due: new Date(Date.now() - 3600000).toISOString() });
+    const fixture = render({ ...dueSoon, dueAt: new Date(Date.now() - 3600000).toISOString() });
 
     const pill = fixture.nativeElement.querySelector(".due-pill") as HTMLElement | null;
 
@@ -84,7 +90,7 @@ describe("CardReviewInfoContentComponent", () => {
   });
 
   it("shows a card that was never scheduled as not scheduled", () => {
-    const fixture = render({ ...dueSoon, due: null });
+    const fixture = render({ ...dueSoon, dueAt: null });
 
     const pill = fixture.nativeElement.querySelector(".due-pill") as HTMLElement | null;
 
@@ -160,9 +166,9 @@ describe("CardReviewInfoContentComponent", () => {
     const spaced = {
       ...dueSoon,
       history: [
-        { ...dueSoon.history[0], review: "2026-09-01T00:00:00.000Z" },
-        { ...dueSoon.history[0], review: "2026-09-06T00:00:00.000Z" },
-        { ...dueSoon.history[0], review: "2026-09-11T00:00:00.000Z" }
+        { ...dueSoon.history[0], reviewTime: "2026-09-01T00:00:00.000Z" },
+        { ...dueSoon.history[0], reviewTime: "2026-09-06T00:00:00.000Z" },
+        { ...dueSoon.history[0], reviewTime: "2026-09-11T00:00:00.000Z" }
       ]
     };
     expect(component.historyBarLeft(spaced.history[1], spaced)).toBe("calc((100% - 6px) * 0.500000)");

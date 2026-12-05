@@ -59,10 +59,11 @@ describe("SrsService - getSetReviewInfo", () => {
       cards: [
         {
           cardId: "card-1",
-          due: null,
+          dueAt: null,
           state: SrsState.New,
+          scheduleStatus: "new",
           lapses: 0,
-          lastReview: null,
+          lastReviewAt: null,
           totalReviews: 0,
           againCount: 0,
           hardCount: 0,
@@ -85,10 +86,11 @@ describe("SrsService - getSetReviewInfo", () => {
     prisma.cardSrsState.findMany.mockResolvedValue([
       {
         cardId: "card-2",
-        due: new Date("2026-10-10T00:00:00Z"),
+        dueAt: new Date("2026-10-10T00:00:00Z"),
         state: 2,
+        scheduleStatus: "review",
         lapses: 0,
-        lastReview: new Date("2026-09-10T00:00:00Z")
+        lastReviewAt: new Date("2026-09-10T00:00:00Z")
       }
     ]);
     prisma.cardSrsReviewLog.findMany.mockResolvedValue([]);
@@ -101,17 +103,18 @@ describe("SrsService - getSetReviewInfo", () => {
 
     expect(result?.cards[0]).toEqual({
       cardId: "card-1",
-      due: null,
+      dueAt: null,
       state: SrsState.New,
+      scheduleStatus: "new",
       lapses: 0,
-      lastReview: null,
+      lastReviewAt: null,
       totalReviews: 0,
       againCount: 0,
       hardCount: 0,
       goodCount: 0,
       history: []
     });
-    expect(result?.cards[1].due).toBe("2026-10-10T00:00:00.000Z");
+    expect(result?.cards[1].dueAt).toBe("2026-10-10T00:00:00.000Z");
   });
 
   it("combines the SRS state of a card with the counts and history of its reviews", async () => {
@@ -119,10 +122,11 @@ describe("SrsService - getSetReviewInfo", () => {
     prisma.cardSrsState.findMany.mockResolvedValue([
       {
         cardId: "card-1",
-        due: new Date("2026-10-10T00:00:00Z"),
+        dueAt: new Date("2026-10-10T00:00:00Z"),
         state: 2,
+        scheduleStatus: "review",
         lapses: 1,
-        lastReview: new Date("2026-09-10T00:00:00Z")
+        lastReviewAt: new Date("2026-09-10T00:00:00Z")
       }
     ]);
     prisma.cardSrsReviewLog.findMany.mockResolvedValue([
@@ -130,32 +134,40 @@ describe("SrsService - getSetReviewInfo", () => {
         cardId: "card-1",
         rating: 1,
         state: 1,
-        review: new Date("2026-09-01T00:00:00Z"),
-        due: new Date("2026-09-01T00:00:00Z"),
+        scheduleStatus: "learning",
+        reviewTime: new Date("2026-09-01T00:00:00Z"),
+        dueAt: new Date("2026-09-01T00:00:00Z"),
+        lastReviewAt: null,
         scheduledDays: 0
       },
       {
         cardId: "card-1",
         rating: 2,
         state: 2,
-        review: new Date("2026-09-02T00:00:00Z"),
-        due: new Date("2026-09-03T00:00:00Z"),
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-02T00:00:00Z"),
+        dueAt: new Date("2026-09-03T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-01T00:00:00Z"),
         scheduledDays: 1
       },
       {
         cardId: "card-1",
         rating: 3,
         state: 2,
-        review: new Date("2026-09-03T00:00:00Z"),
-        due: new Date("2026-09-10T00:00:00Z"),
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-03T00:00:00Z"),
+        dueAt: new Date("2026-09-10T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-02T00:00:00Z"),
         scheduledDays: 7
       },
       {
         cardId: "card-1",
         rating: 3,
         state: 2,
-        review: new Date("2026-09-10T00:00:00Z"),
-        due: new Date("2026-10-20T00:00:00Z"),
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-10T00:00:00Z"),
+        dueAt: new Date("2026-10-20T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-03T00:00:00Z"),
         scheduledDays: 40
       }
     ]);
@@ -164,10 +176,11 @@ describe("SrsService - getSetReviewInfo", () => {
       cards: [
         {
           cardId: "card-1",
-          due: "2026-10-10T00:00:00.000Z",
+          dueAt: "2026-10-10T00:00:00.000Z",
           state: SrsState.Review,
+          scheduleStatus: "review",
           lapses: 1,
-          lastReview: "2026-09-10T00:00:00.000Z",
+          lastReviewAt: "2026-09-10T00:00:00.000Z",
           totalReviews: 4,
           againCount: 1,
           hardCount: 1,
@@ -176,29 +189,37 @@ describe("SrsService - getSetReviewInfo", () => {
             {
               rating: SrsRating.Again,
               state: SrsState.Learning,
-              review: "2026-09-01T00:00:00.000Z",
-              due: "2026-09-01T00:00:00.000Z",
+              scheduleStatus: "learning",
+              reviewTime: "2026-09-01T00:00:00.000Z",
+              dueAt: "2026-09-01T00:00:00.000Z",
+              lastReviewAt: null,
               scheduledDays: 0
             },
             {
               rating: SrsRating.Hard,
               state: SrsState.Review,
-              review: "2026-09-02T00:00:00.000Z",
-              due: "2026-09-03T00:00:00.000Z",
+              scheduleStatus: "review",
+              reviewTime: "2026-09-02T00:00:00.000Z",
+              dueAt: "2026-09-03T00:00:00.000Z",
+              lastReviewAt: "2026-09-01T00:00:00.000Z",
               scheduledDays: 1
             },
             {
               rating: SrsRating.Good,
               state: SrsState.Review,
-              review: "2026-09-03T00:00:00.000Z",
-              due: "2026-09-10T00:00:00.000Z",
+              scheduleStatus: "review",
+              reviewTime: "2026-09-03T00:00:00.000Z",
+              dueAt: "2026-09-10T00:00:00.000Z",
+              lastReviewAt: "2026-09-02T00:00:00.000Z",
               scheduledDays: 7
             },
             {
               rating: SrsRating.Good,
               state: SrsState.Review,
-              review: "2026-09-10T00:00:00.000Z",
-              due: "2026-10-20T00:00:00.000Z",
+              scheduleStatus: "review",
+              reviewTime: "2026-09-10T00:00:00.000Z",
+              dueAt: "2026-10-20T00:00:00.000Z",
+              lastReviewAt: "2026-09-03T00:00:00.000Z",
               scheduledDays: 40
             }
           ]
@@ -215,8 +236,10 @@ describe("SrsService - getSetReviewInfo", () => {
         cardId: "card-1",
         rating: 3,
         state: 2,
-        review: new Date("2026-09-10T00:00:00Z"),
-        due: new Date("2026-09-17T00:00:00Z"),
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-10T00:00:00Z"),
+        dueAt: new Date("2026-09-17T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-01T00:00:00Z"),
         scheduledDays: 7
       }
     ]);
@@ -225,10 +248,11 @@ describe("SrsService - getSetReviewInfo", () => {
       cards: [
         {
           cardId: "card-1",
-          due: null,
+          dueAt: null,
           state: null,
+          scheduleStatus: null,
           lapses: 0,
-          lastReview: "2026-09-10T00:00:00.000Z",
+          lastReviewAt: "2026-09-10T00:00:00.000Z",
           totalReviews: 1,
           againCount: 0,
           hardCount: 0,
@@ -237,8 +261,10 @@ describe("SrsService - getSetReviewInfo", () => {
             {
               rating: SrsRating.Good,
               state: SrsState.Review,
-              review: "2026-09-10T00:00:00.000Z",
-              due: "2026-09-17T00:00:00.000Z",
+              scheduleStatus: "review",
+              reviewTime: "2026-09-10T00:00:00.000Z",
+              dueAt: "2026-09-17T00:00:00.000Z",
+              lastReviewAt: "2026-09-01T00:00:00.000Z",
               scheduledDays: 7
             }
           ]
@@ -257,8 +283,10 @@ describe("SrsService - getSetReviewInfo", () => {
         cardId: "card-1",
         rating: 3,
         state: 2,
-        review: new Date(2026, 0, 1 + i),
-        due: new Date(2026, 0, 2 + i),
+        scheduleStatus: "review",
+        reviewTime: new Date(2026, 0, 1 + i),
+        dueAt: new Date(2026, 0, 2 + i),
+        lastReviewAt: null,
         scheduledDays: i
       });
     }
@@ -291,7 +319,7 @@ describe("SrsService - getSetReviewInfo", () => {
         userId: "user-1",
         setId: "set-1"
       },
-      orderBy: { review: "asc" }
+      orderBy: { reviewTime: "asc" }
     });
   });
 });

@@ -82,13 +82,29 @@ describe("SrsService - getQueue", () => {
     prisma.cardSrsState.findMany.mockResolvedValue([
       {
         cardId: "card-later",
-        due: later,
-        state: 2
+        dueAt: later,
+        stability: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: null
       },
       {
         cardId: "card-soon",
-        due: soon,
-        state: 2
+        dueAt: soon,
+        stability: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: null
       }
     ]);
 
@@ -123,18 +139,42 @@ describe("SrsService - getQueue", () => {
     prisma.cardSrsState.findMany.mockResolvedValue([
       {
         cardId: "review-a",
-        due: soon,
-        state: 2
+        dueAt: soon,
+        stability: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: null
       },
       {
         cardId: "review-b",
-        due: soon,
-        state: 2
+        dueAt: soon,
+        stability: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: null
       },
       {
         cardId: "review-c",
-        due: later,
-        state: 2
+        dueAt: later,
+        stability: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: null
       }
     ]);
 
@@ -169,11 +209,11 @@ describe("SrsService - getQueue", () => {
       ]
     });
     prisma.cardSrsState.findMany.mockResolvedValue([
-      { cardId: "card-due", due, state: 2 },
-      { cardId: "card-1h", due: withinHour, state: 2 },
-      { cardId: "card-4h", due: within4Hours, state: 2 },
-      { cardId: "card-24h", due: within24Hours, state: 2 },
-      { cardId: "card-72h", due: within72Hours, state: 2 }
+      { cardId: "card-due", dueAt: due, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
+      { cardId: "card-1h", dueAt: withinHour, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
+      { cardId: "card-4h", dueAt: within4Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
+      { cardId: "card-24h", dueAt: within24Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
+      { cardId: "card-72h", dueAt: within72Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null }
     ]);
 
     const result = await srsService.getQueue("user-1", undefined, "set-1");

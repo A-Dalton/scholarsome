@@ -8,10 +8,11 @@ describe("CardReviewInfoComponent", () => {
   // A reviewed card whose dominant rating can be shaped through the overrides
   const reviewed: SrsCardReviewInfo = {
     cardId: "card-1",
-    due: null,
+    dueAt: null,
     state: SrsState.Review,
+    scheduleStatus: "review",
     lapses: 0,
-    lastReview: null,
+    lastReviewAt: null,
     totalReviews: 4,
     againCount: 0,
     hardCount: 0,

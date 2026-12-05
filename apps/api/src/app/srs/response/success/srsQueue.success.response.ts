@@ -5,7 +5,7 @@ export class SrsCardStateEntity {
     description: "ISO 8601 encoded time for when the card is scheduled to be reviewed next",
     example: "1970-01-01T00:00:00.000Z"
   })
-    due: string;
+    dueAt: string;
 
   @ApiProperty({
     description: "Stability of the card within the SRS",
@@ -20,22 +20,16 @@ export class SrsCardStateEntity {
     difficulty: number;
 
   @ApiProperty({
-    description: "Amount of days that have passed since the last review",
-    example: 0
-  })
-    elapsed_days: number;
-
-  @ApiProperty({
     description: "Amount of days the card was scheduled into the future",
     example: 0
   })
-    scheduled_days: number;
+    scheduledDays: number;
 
   @ApiProperty({
     description: "Current (re)learning step of the card",
     example: 0
   })
-    learning_steps: number;
+    learningStep: number;
 
   @ApiProperty({
     description: "Amount of times the card has been reviewed",
@@ -60,7 +54,13 @@ export class SrsCardStateEntity {
     example: "1970-01-01T00:00:00.000Z",
     nullable: true
   })
-    last_review: string | null;
+    lastReviewAt: string | null;
+
+  @ApiProperty({
+    description: "Schedule status of the card (new, learning, review)",
+    example: "review"
+  })
+    scheduleStatus: string;
 }
 
 export class SrsCardEntity {

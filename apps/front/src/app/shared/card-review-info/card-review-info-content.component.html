@@ -6,12 +6,12 @@
     </div>
 
     <div class="review-info-due">
-      @if (data.due; as due) {
+      @if (data.dueAt; as dueAt) {
         <fa-icon [icon]="faCalendarCheck"></fa-icon>
-        @if (isDue(due)) {
-          Was due {{ due | date: "MMM d, h:mm a" }}
+        @if (isDue(dueAt)) {
+          Was due {{ dueAt | date: "MMM d, h:mm a" }}
         } @else {
-          Scheduled for {{ due | date: "MMM d, h:mm a" }}
+          Scheduled for {{ dueAt | date: "MMM d, h:mm a" }}
         }
       } @else {
         @if (data.state === SrsState.New) {
@@ -76,13 +76,13 @@
             [style.width.px]="historyBarWidth"
             [style.height.px]="historyBarHeight(entry, data)"
             [style.animation-delay.ms]="historyBarDelay($index)"
-            [title]="historyTitle(entry, (entry.review | date: 'MMM d, h:mm a'))"></div>
+            [title]="historyTitle(entry, (entry.reviewTime | date: 'MMM d, h:mm a'))"></div>
         }
       </div>
       <div class="history-range">
-        <span>{{ data.history[0].review | date: "MMM d, y" }}</span>
+        <span>{{ data.history[0].reviewTime | date: "MMM d, y" }}</span>
         @if (data.history.length > 1) {
-          <span>{{ data.history[data.history.length - 1].review | date: "MMM d, y" }}</span>
+          <span>{{ data.history[data.history.length - 1].reviewTime | date: "MMM d, y" }}</span>
         }
       </div>
       @if (data.totalReviews > data.history.length) {
