@@ -77,6 +77,7 @@ These reconcile peer-dependency ranges of third-party packages that have not cau
 | --- | --- |
 | `@nx/nest → @nestjs/common`/`@nestjs/core >=10.0.0 <13.0.0` | `@nx/nest@24.0.6` still declares peers `>=10.0.0 <12.0.0`; widened to accept NestJS 12. Remove when `@nx/nest` accepts NestJS 12. |
 | `ng-recaptcha → @angular/core $@angular/core` | `ng-recaptcha@13.2.1` declares only `^17.0.0`; `$@angular/core` references the root's Angular version. Remove when ng-recaptcha supports Angular 22. |
+| `@oxc-parser/binding-wasm32-wasi → @emnapi/core`/`@emnapi/runtime 2.0.0-beta.3` | `@oxc-parser/binding-wasm32-wasi@0.158.0` (optional dependency of `@angular/build@22.3.1`) pins `@emnapi/core` and `@emnapi/runtime` to `2.0.0-alpha.6`, while its nested `@napi-rs/wasm-runtime@1.2.7` only accepts `^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3`. This override selects the newest accepted release (`2.0.0-beta.3`), eliminating the ERESOLVE warnings. Verified by `npm install` and a `parseSync` smoke test of the binding. |
 
 ### Overrides removed in this update
 
