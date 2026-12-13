@@ -68,7 +68,10 @@ const config = {
   // Injects an inline <head> script that syncs the front-end's
   // `scholarsome-theme` cookie into Docusaurus' color mode, and mirrors
   // toggle changes back into the cookie. See the plugin for details.
-  plugins: [require.resolve('./scholarsome-theme-plugin.cjs')],
+  plugins: [
+    require.resolve('./redoc-debug-fix.cjs'),
+    require.resolve('./scholarsome-theme-plugin.cjs')
+  ],
 
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
