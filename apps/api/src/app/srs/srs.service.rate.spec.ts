@@ -298,4 +298,85 @@ describe("SrsService - rate", () => {
     expect(logArg.data.stabilityFast).toBeNull();
     expect(logArg.data.scheduledDays).toBe(1);
   });
+
+  it("maps multiple user configurations for already scheduled cards with five existing ratings", async () => {
+    const now = new Date("2026-10-01T00:00:00Z");
+    const lastReviewAt = new Date("2026-09-30T00:00:00Z");
+    const configs = [
+      { name: "Four times a day", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: true, learningSteps: ["3h", "1d"], relearningSteps: ["3h"] },
+      { name: "Two times a day", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: true, learningSteps: ["6h", "1d"], relearningSteps: ["6h"] },
+      { name: "Once per day", requestRetention: 0.96, maximumInterval: 60, enableFuzz: false, enableShortTerm: true, learningSteps: ["23h", "1d"], relearningSteps: ["23h"] },
+      { name: "Every two days", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: true, learningSteps: ["23h", "2d"], relearningSteps: ["23h"] },
+      { name: "Every four days", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: true, learningSteps: ["23h", "4d"], relearningSteps: ["23h"] },
+      { name: "Once per week", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: true, learningSteps: ["23h", "7d"], relearningSteps: ["23h"] },
+      { name: "Once per day with fuzzing", requestRetention: 0.96, maximumInterval: 60, enableFuzz: true, enableShortTerm: true, learningSteps: ["23h", "1d"], relearningSteps: ["23h"] },
+      { name: "No short-term steps", requestRetention: 0.9, maximumInterval: 36500, enableFuzz: false, enableShortTerm: false, learningSteps: ["23h", "1d"], relearningSteps: ["23h"] }
+    ];
+    const templates = [
+      {
+        cardId: "card-1",
+        dueAt: now,
+        stability: 2,
+        stabilityFast: 1.6,
+        difficulty: 5,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 5,
+        lapses: 0,
+        state: SrsState.Learning as number,
+        scheduleStatus: "learning",
+        lastReviewAt,
+        modelVersion: "FSRS-7"
+      },
+      {
+        cardId: "card-1",
+        dueAt: now,
+        stability: 2,
+        stabilityFast: 1.6,
+        difficulty: 5,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 5,
+        lapses: 0,
+        state: SrsState.Review as number,
+        scheduleStatus: "review",
+        lastReviewAt,
+        modelVersion: "FSRS-7"
+      }
+    ];
+
+    jest.useFakeTimers();
+    jest.setSystemTime(now);
+
+    for (const config of configs) {
+      prisma.user.findUnique.mockResolvedValue({
+        srsRequestRetention: config.requestRetention,
+        srsMaximumInterval: config.maximumInterval,
+        srsW: null,
+        srsEnableFuzz: config.enableFuzz,
+        srsEnableShortTerm: config.enableShortTerm,
+        srsLearningSteps: config.learningSteps,
+        srsRelearningSteps: config.relearningSteps
+      });
+
+      for (const template of templates) {
+        stateRow = { ...template };
+        const againResult = await srsService.rate("user-1", "card-1", SrsRating.Again);
+        stateRow = { ...template };
+        const hardResult = await srsService.rate("user-1", "card-1", SrsRating.Hard);
+
+        if (!againResult || !hardResult) throw new Error(`rate returned null for ${config.name}`);
+
+        expect(againResult.srs.modelVersion).toBe("FSRS-7");
+        expect(hardResult.srs.modelVersion).toBe("FSRS-7");
+        expect(typeof againResult.srs.stabilityFast).toBe("number");
+        expect(typeof hardResult.srs.stabilityFast).toBe("number");
+        expect(againResult.srs.scheduledDays).toBeLessThan(hardResult.srs.scheduledDays);
+        expect(againResult.srs.scheduledDays).toBeGreaterThanOrEqual(0);
+        expect(hardResult.srs.scheduledDays).toBeGreaterThanOrEqual(0);
+        expect(againResult.srs.scheduledDays).toBeLessThanOrEqual(config.maximumInterval);
+        expect(hardResult.srs.scheduledDays).toBeLessThanOrEqual(config.maximumInterval);
+      }
+    }
+  });
 });

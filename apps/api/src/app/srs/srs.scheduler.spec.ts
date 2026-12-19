@@ -1,6 +1,6 @@
-import { Rating, State, type Grade } from "ts-fsrs";
+import { Rating, State, type Grade, type StepUnit } from "ts-fsrs";
 import { FSRS7_DEFAULT_WEIGHTS } from "ts-fsrs/models/fsrs-7";
-import { schedulerDefinition } from "./srs.service";
+import { schedulerDefinition, type Card } from "./srs.service";
 
 function makeScheduler() {
   return schedulerDefinition.create({
@@ -547,5 +547,191 @@ describe("Srs scheduler FSRS-7 integration", () => {
     expect(forgotten.scheduledDays).toBe(0);
     expect(forgotten.learningStep).toBe(0);
     expect(forgotten.lastReviewAt).toBeNull();
+  });
+});
+
+type SchedulingConfig = {
+  name: string;
+  learningSteps: StepUnit[];
+  relearningSteps: StepUnit[];
+  desiredRetention: number;
+  maximumInterval: number;
+  enableShortTerm: boolean;
+  enableFuzz: boolean;
+};
+
+const schedulingConfigs: SchedulingConfig[] = [
+  {
+    name: "Four times a day",
+    learningSteps: ["3h", "1d"],
+    relearningSteps: ["3h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Two times a day",
+    learningSteps: ["6h", "1d"],
+    relearningSteps: ["6h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Once per day",
+    learningSteps: ["23h", "1d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.96,
+    maximumInterval: 60,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Every two days",
+    learningSteps: ["23h", "2d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Every four days",
+    learningSteps: ["23h", "4d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Once per week",
+    learningSteps: ["23h", "7d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: true,
+    enableFuzz: false
+  },
+  {
+    name: "Once per day with fuzzing",
+    learningSteps: ["23h", "1d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.96,
+    maximumInterval: 60,
+    enableShortTerm: true,
+    enableFuzz: true
+  },
+  {
+    name: "No short-term steps",
+    learningSteps: ["23h", "1d"],
+    relearningSteps: ["23h"],
+    desiredRetention: 0.9,
+    maximumInterval: 36500,
+    enableShortTerm: false,
+    enableFuzz: false
+  }
+];
+
+function schedulerForConfig(config: SchedulingConfig) {
+  return schedulerDefinition.create({
+    config: {
+      weights: [...FSRS7_DEFAULT_WEIGHTS],
+      fractionalDays: true,
+      enableShortTerm: config.enableShortTerm,
+      desiredRetention: config.desiredRetention,
+      learningSteps: config.learningSteps,
+      relearningSteps: config.relearningSteps,
+      graduatingInterval: 1,
+      allowModelOverride: false,
+      enableFuzz: config.enableFuzz,
+      maximumInterval: config.maximumInterval,
+      clearStatsOnForget: false
+    }
+  });
+}
+
+function ratingName(rating: Grade): string {
+  if (rating === Rating.Again) return "Again";
+  if (rating === Rating.Hard) return "Hard";
+  if (rating === Rating.Good) return "Good";
+  return "Easy";
+}
+
+const schedulingSimulationStart = new Date("2026-01-01T12:00:00.000Z");
+
+describe("FSRS-7 scheduling configuration matrix", () => {
+  const ratings: Grade[] = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy];
+
+  it("schedules Don't know sooner than Took a while for cards with up to 5 existing ratings across configurations", () => {
+    const violations: string[] = [];
+
+    for (const config of schedulingConfigs) {
+      const scheduler = schedulerForConfig(config);
+
+      const evaluate = (history: Grade[], card: Card) => {
+        const reviewNow = card.dueAt;
+        const again = scheduler.review({ card, grade: Rating.Again, now: reviewNow });
+        const hard = scheduler.review({ card, grade: Rating.Hard, now: reviewNow });
+        const historyLabel = history.map(ratingName).join(",") || "New";
+        const label = `${config.name} [${historyLabel}]`;
+        const againDays = again.card.scheduledDays;
+        const hardDays = hard.card.scheduledDays;
+
+        if (card.reps !== history.length) violations.push(`${label}: reps ${card.reps} does not match history length ${history.length}`);
+        if (!Number.isFinite(againDays) || !Number.isFinite(hardDays)) violations.push(`${label}: non-finite interval (${againDays}, ${hardDays})`);
+        if (againDays < 0 || hardDays < 0) violations.push(`${label}: negative interval (${againDays}, ${hardDays})`);
+        if (againDays > config.maximumInterval || hardDays > config.maximumInterval) violations.push(`${label}: exceeds maximum interval ${config.maximumInterval} (${againDays}, ${hardDays})`);
+        if (again.card.dueAt.getTime() !== scheduler.chrono.add(reviewNow, againDays).getTime()) violations.push(`${label}: Again dueAt does not match fractional scheduledDays`);
+        if (hard.card.dueAt.getTime() !== scheduler.chrono.add(reviewNow, hardDays).getTime()) violations.push(`${label}: Hard dueAt does not match fractional scheduledDays`);
+        if (againDays >= hardDays) violations.push(`${label}: Again ${againDays} is not sooner than Hard ${hardDays}`);
+        if (again.card.dueAt.getTime() > hard.card.dueAt.getTime()) violations.push(`${label}: Again dueAt ${again.card.dueAt.toISOString()} is after Hard dueAt ${hard.card.dueAt.toISOString()}`);
+      };
+
+      const walk = (history: Grade[], card: Card) => {
+        evaluate(history, card);
+        if (history.length === 5) return;
+
+        for (const rating of ratings) {
+          const nextCard = scheduler.review({ card, grade: rating, now: card.dueAt }).card;
+          walk([...history, rating], nextCard);
+        }
+      };
+
+      walk([], scheduler.newCard({ now: schedulingSimulationStart, cardId: "sim-card" }));
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it("schedules Don't know and Took a while from New at the configured cadence intervals", () => {
+    const expected = [
+      { name: "Four times a day", againDays: 3 / 24, hardDays: 13.5 / 24, hardState: State.Learning },
+      { name: "Two times a day", againDays: 6 / 24, hardDays: 15 / 24, hardState: State.Learning },
+      { name: "Once per day", againDays: 23 / 24, hardDays: 23.5 / 24, hardState: State.Learning },
+      { name: "Every two days", againDays: 23 / 24, hardDays: 35.5 / 24, hardState: State.Review },
+      { name: "Every four days", againDays: 23 / 24, hardDays: 59.5 / 24, hardState: State.Review },
+      { name: "Once per week", againDays: 23 / 24, hardDays: 95.5 / 24, hardState: State.Review }
+    ];
+
+    for (const item of expected) {
+      const config = schedulingConfigs.find((candidate) => candidate.name === item.name);
+      if (!config) throw new Error(`Missing scheduling configuration ${item.name}`);
+
+      const scheduler = schedulerForConfig(config);
+      const card = scheduler.newCard({ now: schedulingSimulationStart, cardId: "sim-card" });
+      const now = card.dueAt;
+      const again = scheduler.review({ card, grade: Rating.Again, now });
+      const hard = scheduler.review({ card, grade: Rating.Hard, now });
+
+      expect(again.card.scheduledDays).toBeCloseTo(item.againDays, 10);
+      expect(again.card.state).toBe(State.Learning);
+      expect(hard.card.scheduledDays).toBeCloseTo(item.hardDays, 10);
+      expect(hard.card.state).toBe(item.hardState);
+      expect(again.card.dueAt.getTime()).toBe(scheduler.chrono.add(now, again.card.scheduledDays).getTime());
+      expect(hard.card.dueAt.getTime()).toBe(scheduler.chrono.add(now, hard.card.scheduledDays).getTime());
+    }
   });
 });
