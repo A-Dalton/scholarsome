@@ -2,13 +2,13 @@ import { ApiProperty } from "@nestjs/swagger";
 
 export class SrsReviewHistoryEntryEntity {
   @ApiProperty({
-    description: "Rating the review was rated with (1–4: 1 = Again, 2 = Hard, 3 = Good, 4 = Easy)",
+    description: "Rating the review was rated with (1–4: 1 = Again, 2 = Hard, 3 = Good, 4 = Easy; UI labels: Don't know, Took a while, Had to think, Knew instantly)",
     example: 3
   })
     rating: number;
 
   @ApiProperty({
-    description: "State of the card before the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning); ratings use 1–4, with 4 = Easy",
+    description: "State of the card before the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning); ratings use 1–4, with 4 = Easy (UI labels: Don't know, Took a while, Had to think, Knew instantly)",
     example: 2
   })
     state: number;
@@ -61,7 +61,7 @@ export class SrsCardReviewInfoEntity {
     dueAt: string | null;
 
   @ApiProperty({
-    description: "Current state of the card (0 = New, 1 = Learning, 2 = Review, 3 = Relearning), where New is also returned for cards that have never been reviewed, or null when the state could not be determined; ratings use 1–4, with 4 = Easy",
+    description: "Current state of the card (0 = New, 1 = Learning, 2 = Review, 3 = Relearning), where New is also returned for cards that have never been reviewed, or null when the state could not be determined; ratings use 1–4, with 4 = Easy (UI labels: Don't know, Took a while, Had to think, Knew instantly)",
     example: 2,
     nullable: true
   })
@@ -94,25 +94,25 @@ export class SrsCardReviewInfoEntity {
     totalReviews: number;
 
   @ApiProperty({
-    description: "Amount of reviews rated with Again",
+    description: "Amount of reviews rated with Again (Don't know)",
     example: 0
   })
     againCount: number;
 
   @ApiProperty({
-    description: "Amount of reviews rated with Hard",
+    description: "Amount of reviews rated with Hard (Took a while)",
     example: 0
   })
     hardCount: number;
 
   @ApiProperty({
-    description: "Amount of reviews rated with Good",
+    description: "Amount of reviews rated with Good (Had to think)",
     example: 0
   })
     goodCount: number;
 
   @ApiProperty({
-    description: "Amount of reviews rated with Easy",
+    description: "Amount of reviews rated with Easy (Knew instantly)",
     example: 0
   })
     easyCount: number;

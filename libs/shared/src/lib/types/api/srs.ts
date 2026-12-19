@@ -16,11 +16,11 @@ export enum SrsRating {
    */
   Hard = 2,
   /**
-   * "Got it" — maps to ts-fsrs `Rating.Good`
+   * "Had to think" — maps to ts-fsrs `Rating.Good`
    */
   Good = 3,
   /**
-   * "Easy" — maps to ts-fsrs `Rating.Easy`
+   * "Knew instantly" — maps to ts-fsrs `Rating.Easy`
    */
   Easy = 4
 }

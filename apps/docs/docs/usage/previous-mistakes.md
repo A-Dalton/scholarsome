@@ -10,7 +10,7 @@ Previous mistakes are a record of the flashcards that you marked as "Don't know"
 
 Mistakes are recorded automatically while studying flashcards. Whenever a card is marked as "Don't know" in progressive mode, it is stored as a previous mistake along with the study set it belongs to. Traditional mode does not record mistakes.
 
-The same happens when a card is rated "Don't know" during a [Review](/usage/review) session. Ratings of "Took a while", "Got it", or "Easy" do not record mistakes.
+The same happens when a card is rated "Don't know" during a [Review](/usage/review) session. Ratings of "Took a while", "Had to think", or "Knew instantly" do not record mistakes.
 
 Each card is only recorded once per studying session, even if it is marked as "Don't know" in more than one round.
 

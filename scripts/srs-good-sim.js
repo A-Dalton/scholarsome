@@ -46,10 +46,10 @@ function make(retention = 0.9) {
 }
 
 function gradeLabel(rating) {
-  if (rating === Rating.Again) return "Again";
-  if (rating === Rating.Hard) return "Hard";
-  if (rating === Rating.Good) return "Good";
-  return "Easy";
+  if (rating === Rating.Again) return "Don't know";
+  if (rating === Rating.Hard) return "Took a while";
+  if (rating === Rating.Good) return "Had to think";
+  return "Knew instantly";
 }
 
 function sim(history, retention = 0.9) {
@@ -78,13 +78,13 @@ function sim(history, retention = 0.9) {
   });
 }
 
-console.log("=== 2 Good + 1 Hard ===");
+console.log("=== 2 Had to think + 1 Took a while ===");
 sim([3, 3, 2]);
-console.log("=== 3 Good ===");
+console.log("=== 3 Had to think ===");
 sim([3, 3, 3]);
-console.log("=== 3 Good + 1 Hard ===");
+console.log("=== 3 Had to think + 1 Took a while ===");
 sim([3, 3, 3, 2]);
-console.log("=== 3 Good + 1 Easy ===");
+console.log("=== 3 Had to think + 1 Knew instantly ===");
 sim([3, 3, 3, 4]);
-console.log("=== 6 Good ===");
+console.log("=== 6 Had to think ===");
 sim([3, 3, 3, 3, 3, 3]);

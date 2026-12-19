@@ -137,7 +137,7 @@ describe("SrsService - rate", () => {
     expect(hardHistory.modelVersion).toBe("FSRS-7");
     expect(hardHistory.stabilityFast).not.toBeNull();
 
-    // A Got it rating graduates the card, while Hard never advances the step
+    // A Had to think rating graduates the card, while Hard never advances the step
     const goodHistory = await replay([SrsRating.Good]);
     expect(goodHistory.state).toBe(SrsState.Review);
     expect(goodHistory.delayHours).toBe(24);
@@ -182,12 +182,12 @@ describe("SrsService - rate", () => {
     expect(result.stabilityFast).not.toBeNull();
   });
 
-  it("grows Got it intervals gradually for the Once per day preset", async () => {
-    // two Got it ratings plus one Took a while keep the card in days, not months
+  it("grows Had to think intervals gradually for the Once per day preset", async () => {
+    // two Had to think ratings plus one Took a while keep the card in days, not months
     const few = await replay([SrsRating.Good, SrsRating.Good, SrsRating.Hard]);
     expect(few.delayHours).toBeLessThan(7 * 24);
 
-    // six Got it ratings approach one to two months, not years
+    // six Had to think ratings approach one to two months, not years
     const six = await replay([
       SrsRating.Good,
       SrsRating.Good,
@@ -200,7 +200,7 @@ describe("SrsService - rate", () => {
     expect(six.delayHours).toBeLessThanOrEqual(60 * 24);
   });
 
-  it("schedules Easy ratings separately from Got it", async () => {
+  it("schedules Knew instantly ratings separately from Had to think", async () => {
     const easy = await replay([SrsRating.Easy]);
     const good = await replay([SrsRating.Good]);
 

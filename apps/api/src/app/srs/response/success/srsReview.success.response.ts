@@ -9,7 +9,7 @@ export class SrsReviewDataEntity {
     cardId: string;
 
   @ApiProperty({
-    description: "The rating that was applied to the card (1 = Again, 2 = Hard, 3 = Good, 4 = Easy)",
+    description: "The rating that was applied to the card (1 = Again, 2 = Hard, 3 = Good, 4 = Easy; UI labels: Don't know, Took a while, Had to think, Knew instantly)",
     example: 4
   })
     rating: number;

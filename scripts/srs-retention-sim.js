@@ -46,10 +46,10 @@ function make(retention = 0.9) {
 }
 
 function gradeLabel(rating) {
-  if (rating === Rating.Again) return "Again";
-  if (rating === Rating.Hard) return "Hard";
-  if (rating === Rating.Good) return "Good";
-  return "Easy";
+  if (rating === Rating.Again) return "Don't know";
+  if (rating === Rating.Hard) return "Took a while";
+  if (rating === Rating.Good) return "Had to think";
+  return "Knew instantly";
 }
 
 function sim(history, retention) {

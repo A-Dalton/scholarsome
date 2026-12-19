@@ -231,7 +231,7 @@ describe("SrsService - getSetReviewInfo", () => {
     });
   });
 
-  it("counts Easy ratings separately from Good and does not treat Manual logs as Good", async () => {
+  it("counts Knew instantly ratings separately from Had to think and ignores Manual logs", async () => {
     prisma.set.findUnique.mockResolvedValue({ id: "set-1", authorId: "user-1", cards: [{ id: "card-1" }] });
     prisma.cardSrsState.findMany.mockResolvedValue([]);
     prisma.cardSrsReviewLog.findMany.mockResolvedValue([

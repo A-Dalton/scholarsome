@@ -107,8 +107,8 @@ export class CardReviewInfoContentComponent {
   protected ratingLabel(rating: SrsRating): string {
     return rating === SrsRating.Again ? "Don't know"
       : rating === SrsRating.Hard ? "Took a while"
-      : rating === SrsRating.Good ? "Got it"
-      : "Easy";
+      : rating === SrsRating.Good ? "Had to think"
+      : "Knew instantly";
   }
 
   /**

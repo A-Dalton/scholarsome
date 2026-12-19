@@ -42,7 +42,7 @@ function createComponent(srsService = { rate: jest.fn() }): TestableSrsReviewCom
 }
 
 describe("SrsReviewComponent", () => {
-  it("exposes four rating buttons including Easy", () => {
+  it("exposes four rating buttons including Had to think and Knew instantly", () => {
     const component = createComponent();
     const actions = component.getRatingActions();
 
@@ -69,17 +69,17 @@ describe("SrsReviewComponent", () => {
         disabled: false
       },
       {
-        label: "Got it",
+        label: "Had to think",
         variant: "btn-outline-success",
         key: "3",
-        ariaLabel: "Got it (press 3)",
+        ariaLabel: "Had to think (press 3)",
         disabled: false
       },
       {
-        label: "Easy",
+        label: "Knew instantly",
         variant: "btn-outline-info",
         key: "4",
-        ariaLabel: "Easy (press 4)",
+        ariaLabel: "Knew instantly (press 4)",
         disabled: false
       }
     ]);
@@ -133,7 +133,7 @@ describe("SrsReviewComponent", () => {
     expect(rateSpy).not.toHaveBeenCalled();
   });
 
-  it("counts Easy separately from Got it", async () => {
+  it("counts Knew instantly separately from Had to think", async () => {
     const fakeSrs = {
       dueAt: "2026-10-02T00:00:00.000Z",
       stability: 1,

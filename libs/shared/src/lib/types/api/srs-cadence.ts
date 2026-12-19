@@ -26,7 +26,8 @@ export const srsCadenceOptions: { value: SrsCadence, label: string }[] = [
  * day. The last learning step is the graduating interval, set to the cadence
  * itself for the once per day cadence and the sparser ones. With the native
  * FSRS-7 learning-step policy, "Took a while" keeps the current learning step
- * and uses the native step policy, "Got it" advances or graduates, and "Easy"
+ * and uses the native step policy, "Had to think" advances or graduates, and
+ * "Knew instantly"
  * skips the learning steps and graduates with the FSRS-7 model interval.
  *
  * The once per day preset also raises the desired retention to 96% and caps

@@ -201,18 +201,18 @@ export class SrsReviewComponent implements OnInit {
         action: () => void this.rate(SrsRating.Hard)
       },
       {
-        label: "Got it",
+        label: "Had to think",
         variant: "btn-outline-success",
         key: "3",
-        ariaLabel: "Got it (press 3)",
+        ariaLabel: "Had to think (press 3)",
         disabled: this.ratingBusy(),
         action: () => void this.rate(SrsRating.Good)
       },
       {
-        label: "Easy",
+        label: "Knew instantly",
         variant: "btn-outline-info",
         key: "4",
-        ariaLabel: "Easy (press 4)",
+        ariaLabel: "Knew instantly (press 4)",
         disabled: this.ratingBusy(),
         action: () => void this.rate(SrsRating.Easy)
       }

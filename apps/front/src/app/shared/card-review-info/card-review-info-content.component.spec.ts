@@ -136,14 +136,14 @@ describe("CardReviewInfoContentComponent", () => {
     expect(labels.map((label) => (label.textContent ?? "").trim())).toEqual([
       "Don't know",
       "Took a while",
-      "Got it",
-      "Easy"
+      "Had to think",
+      "Knew instantly"
     ]);
     expect(counts.map((count) => (count.textContent ?? "").trim())).toEqual(["1×", "1×", "1×", "1×"]);
     expect(percents.map((percent) => (percent.textContent ?? "").trim())).toEqual(["25%", "25%", "25%", "25%"]);
   });
 
-  it("shows the easy segment, class and label for an Easy rating", () => {
+  it("shows the easy segment, class and Knew instantly label", () => {
     const easyInfo: SrsCardReviewInfo = {
       ...dueSoon,
       totalReviews: 1,
@@ -172,13 +172,13 @@ describe("CardReviewInfoContentComponent", () => {
     expect(legend.map((label) => (label.textContent ?? "").trim())).toEqual([
       "Don't know",
       "Took a while",
-      "Got it",
-      "Easy"
+      "Had to think",
+      "Knew instantly"
     ]);
 
     const bar = fixture.nativeElement.querySelector(".history-bar") as HTMLElement | null;
     expect(bar?.classList.contains("easy")).toBe(true);
-    expect(bar?.title).toContain("Easy");
+    expect(bar?.title).toContain("Knew instantly");
     expect(bar?.title).toContain("back in 7 days");
   });
 
@@ -190,7 +190,7 @@ describe("CardReviewInfoContentComponent", () => {
     expect(bars).toHaveLength(2);
     expect(bars[0].title).toContain("Don't know");
     expect(bars[0].title).toContain("back right away");
-    expect(bars[1].title).toContain("Got it");
+    expect(bars[1].title).toContain("Had to think");
     expect(bars[1].title).toContain("back in 14 days");
   });
 

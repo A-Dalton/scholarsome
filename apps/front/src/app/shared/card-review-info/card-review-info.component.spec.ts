@@ -64,7 +64,7 @@ describe("CardReviewInfoComponent", () => {
     expect(dominantClass({ goodCount: 2, easyCount: 2 })).toBe("good");
   });
 
-  it("colors the icon easy when Easy is the dominant rating", () => {
+  it("colors the icon easy when Knew instantly is the dominant rating", () => {
     expect(dominantClass({ easyCount: 4 })).toBe("easy");
     expect(dominantClass({ easyCount: 3, goodCount: 1 })).toBe("easy");
     // ties are broken towards the worse rating

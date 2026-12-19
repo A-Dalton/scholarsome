@@ -23,8 +23,8 @@ The icon itself is colored by the rating that the card has received the most, so
 
 - **Red** - mostly rated "Don't know"
 - **Yellow** - mostly rated "Took a while"
-- **Green** - mostly rated "Got it"
-- **Blue** - mostly rated "Easy"
+- **Green** - mostly rated "Had to think"
+- **Blue** - mostly rated "Knew instantly"
 
 Cards that have not been reviewed yet keep the standard color.
 
@@ -46,8 +46,8 @@ The four ratings are the same ones you give to cards during a review:
 
 - **Don't know** - the card was forgotten
 - **Took a while** - the card was remembered, but with difficulty
-- **Got it** - the card was remembered easily
-- **Easy** - the card was remembered immediately
+- **Had to think** - the card was remembered after a moment's thought
+- **Knew instantly** - the card was remembered immediately, without having to think
 
 A bar with mostly green and no red is a good sign. A wide red segment means the card keeps being forgotten, which is why it keeps coming back in your reviews.
 
