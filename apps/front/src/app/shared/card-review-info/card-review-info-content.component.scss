@@ -235,19 +235,19 @@
 
 // Shared colors of the chart elements of each rating
 .again {
-  background-color: var(--bs-danger);
+  background-color: var(--bs-red);
 }
 
 .hard {
-  background-color: var(--bs-warning);
+  background-color: var(--bs-orange);
 }
 
 .good {
-  background-color: var(--bs-success);
+  background-color: var(--bs-yellow);
 }
 
 .easy {
-  background-color: var(--bs-info);
+  background-color: var(--bs-green);
 }
 
 .history-capped {

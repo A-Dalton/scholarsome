@@ -22,9 +22,9 @@ How the popup opens depends on your device:
 The icon itself is colored by the rating that the card has received the most, so you can see how a card is doing before even opening the popup:
 
 - **Red** - mostly rated "Don't know"
-- **Yellow** - mostly rated "Took a while"
-- **Green** - mostly rated "Had to think"
-- **Blue** - mostly rated "Knew instantly"
+- **Orange** - mostly rated "Took a while"
+- **Yellow** - mostly rated "Had to think"
+- **Green** - mostly rated "Knew instantly"
 
 Cards that have not been reviewed yet keep the standard color.
 

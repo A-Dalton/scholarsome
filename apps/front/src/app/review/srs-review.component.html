@@ -90,9 +90,9 @@
             <h2 class="fs-4 fw-bold">You rated {{ totalCards() }} {{ totalCards() === 1 ? "card" : "cards" }}</h2>
             <p class="mb-0">
               <span class="fw-bold text-danger">{{ againCount() }}</span> didn't know<br>
-              <span class="fw-bold text-warning">{{ hardCount() }}</span> took a while<br>
-              <span class="fw-bold text-success">{{ goodCount() }}</span> had to think<br>
-              <span class="fw-bold text-info">{{ easyCount() }}</span> knew instantly
+              <span class="fw-bold text-orange">{{ hardCount() }}</span> took a while<br>
+              <span class="fw-bold text-warning">{{ goodCount() }}</span> had to think<br>
+              <span class="fw-bold text-success">{{ easyCount() }}</span> knew instantly
             </p>
             <button class="btn btn-primary mt-3" [routerLink]="['/homepage']">Back to Home</button>
           </div>

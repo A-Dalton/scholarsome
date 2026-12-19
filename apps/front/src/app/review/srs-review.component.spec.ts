@@ -63,21 +63,21 @@ describe("SrsReviewComponent", () => {
       },
       {
         label: "Took a while",
-        variant: "btn-outline-warning",
+        variant: "btn-outline-orange",
         key: "2",
         ariaLabel: "Took a while (press 2)",
         disabled: false
       },
       {
         label: "Had to think",
-        variant: "btn-outline-success",
+        variant: "btn-outline-warning",
         key: "3",
         ariaLabel: "Had to think (press 3)",
         disabled: false
       },
       {
         label: "Knew instantly",
-        variant: "btn-outline-info",
+        variant: "btn-outline-success",
         key: "4",
         ariaLabel: "Knew instantly (press 4)",
         disabled: false
