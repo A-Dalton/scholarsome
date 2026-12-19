@@ -85,6 +85,7 @@ export class SrsReviewComponent implements OnInit {
   protected againCount = signal(0);
   protected hardCount = signal(0);
   protected goodCount = signal(0);
+  protected easyCount = signal(0);
 
   // Amount of unique cards of the session, shown in the completion summary
   protected totalCards = signal(0);
@@ -206,6 +207,14 @@ export class SrsReviewComponent implements OnInit {
         ariaLabel: "Got it (press 3)",
         disabled: this.ratingBusy(),
         action: () => void this.rate(SrsRating.Good)
+      },
+      {
+        label: "Easy",
+        variant: "btn-outline-info",
+        key: "4",
+        ariaLabel: "Easy (press 4)",
+        disabled: this.ratingBusy(),
+        action: () => void this.rate(SrsRating.Easy)
       }
     ];
   }
@@ -339,7 +348,8 @@ export class SrsReviewComponent implements OnInit {
       // again after 4-12 cards instead of leaving the session right away
       this.weaveInMistake(card);
     } else if (rating === SrsRating.Hard) this.hardCount.update((c) => c + 1);
-    else this.goodCount.update((c) => c + 1);
+    else if (rating === SrsRating.Good) this.goodCount.update((c) => c + 1);
+    else if (rating === SrsRating.Easy) this.easyCount.update((c) => c + 1);
 
     // every first rating counts the card as learned, including a "Don't know":
     // the card was dealt with and comes back only as a previous mistake
@@ -521,6 +531,7 @@ export class SrsReviewComponent implements OnInit {
     this.againCount.set(0);
     this.hardCount.set(0);
     this.goodCount.set(0);
+    this.easyCount.set(0);
     this.totalCards.set(0);
     this.learnedCount.set(0);
     this.ratedCardIds.clear();
@@ -542,7 +553,7 @@ export class SrsReviewComponent implements OnInit {
     // again after its "Don't know": every rating key just moves past it, as
     // its rating is already scheduled on the server
     if (this.isReinsertedCard()) {
-      if (event.key === "1" || event.key === "2" || event.key === "3") {
+      if (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4") {
         this.controls?.flashAction(0);
         this.completeReinsertedCard();
       }
@@ -558,6 +569,9 @@ export class SrsReviewComponent implements OnInit {
     } else if (event.key === "3") {
       this.controls?.flashAction(2);
       void this.rate(SrsRating.Good);
+    } else if (event.key === "4") {
+      this.controls?.flashAction(3);
+      void this.rate(SrsRating.Easy);
     }
   }
 

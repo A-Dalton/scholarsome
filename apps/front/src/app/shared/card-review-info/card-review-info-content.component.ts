@@ -92,8 +92,11 @@ export class CardReviewInfoContentComponent {
    *
    * @param rating Rating to get the class of
    */
-  protected ratingClass(rating: SrsRating): "again" | "hard" | "good" {
-    return rating === SrsRating.Again ? "again" : rating === SrsRating.Hard ? "hard" : "good";
+  protected ratingClass(rating: SrsRating): "again" | "hard" | "good" | "easy" {
+    return rating === SrsRating.Again ? "again"
+      : rating === SrsRating.Hard ? "hard"
+      : rating === SrsRating.Good ? "good"
+      : "easy";
   }
 
   /**
@@ -102,7 +105,10 @@ export class CardReviewInfoContentComponent {
    * @param rating Rating to get the label of
    */
   protected ratingLabel(rating: SrsRating): string {
-    return rating === SrsRating.Again ? "Don't know" : rating === SrsRating.Hard ? "Took a while" : "Got it";
+    return rating === SrsRating.Again ? "Don't know"
+      : rating === SrsRating.Hard ? "Took a while"
+      : rating === SrsRating.Good ? "Got it"
+      : "Easy";
   }
 
   /**

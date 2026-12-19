@@ -33,6 +33,10 @@
   color: var(--bs-success);
 }
 
+.review-info-button.easy {
+  color: var(--bs-info);
+}
+
 // The icon glyph keeps a compact chip look, highlighted while hovered
 .review-info-button fa-icon {
   display: flex;

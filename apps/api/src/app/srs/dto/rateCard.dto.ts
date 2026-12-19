@@ -14,7 +14,7 @@ export class RateCardDto {
     cardId: string;
 
   @ApiProperty({
-    description: "The rating to apply to the card (1 = Again, 2 = Hard, 3 = Good)",
+    description: "The rating to apply to the card (1 = Again, 2 = Hard, 3 = Good, 4 = Easy)",
     enum: SrsRating,
     example: SrsRating.Good
   })

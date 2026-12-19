@@ -16,9 +16,13 @@ export enum SrsRating {
    */
   Hard = 2,
   /**
-   * "Knew right away" — maps to ts-fsrs `Rating.Good`
+   * "Got it" — maps to ts-fsrs `Rating.Good`
    */
-  Good = 3
+  Good = 3,
+  /**
+   * "Easy" — maps to ts-fsrs `Rating.Easy`
+   */
+  Easy = 4
 }
 
 /**
@@ -44,6 +48,7 @@ export type SrsScheduleStatus = "new" | "learning" | "review";
 export interface SrsCardState {
   dueAt: string;
   stability: number;
+  stabilityFast: number | null;
   difficulty: number;
   scheduledDays: number;
   reps: number;
@@ -52,6 +57,7 @@ export interface SrsCardState {
   state: SrsState;
   scheduleStatus: SrsScheduleStatus;
   lastReviewAt: string | null;
+  modelVersion: string;
 }
 
 /**
@@ -168,6 +174,7 @@ export interface SrsCardReviewInfo {
   againCount: number;
   hardCount: number;
   goodCount: number;
+  easyCount: number;
   /**
    * The most recent reviews of the card, ordered from oldest to newest
    */

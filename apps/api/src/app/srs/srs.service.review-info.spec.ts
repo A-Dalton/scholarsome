@@ -68,6 +68,7 @@ describe("SrsService - getSetReviewInfo", () => {
           againCount: 0,
           hardCount: 0,
           goodCount: 0,
+          easyCount: 0,
           history: []
         }
       ]
@@ -112,6 +113,7 @@ describe("SrsService - getSetReviewInfo", () => {
       againCount: 0,
       hardCount: 0,
       goodCount: 0,
+      easyCount: 0,
       history: []
     });
     expect(result?.cards[1].dueAt).toBe("2026-10-10T00:00:00.000Z");
@@ -185,6 +187,7 @@ describe("SrsService - getSetReviewInfo", () => {
           againCount: 1,
           hardCount: 1,
           goodCount: 2,
+          easyCount: 0,
           history: [
             {
               rating: SrsRating.Again,
@@ -228,6 +231,68 @@ describe("SrsService - getSetReviewInfo", () => {
     });
   });
 
+  it("counts Easy ratings separately from Good and does not treat Manual logs as Good", async () => {
+    prisma.set.findUnique.mockResolvedValue({ id: "set-1", authorId: "user-1", cards: [{ id: "card-1" }] });
+    prisma.cardSrsState.findMany.mockResolvedValue([]);
+    prisma.cardSrsReviewLog.findMany.mockResolvedValue([
+      {
+        cardId: "card-1",
+        rating: 3,
+        state: 2,
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-01T00:00:00Z"),
+        dueAt: new Date("2026-09-02T00:00:00Z"),
+        lastReviewAt: new Date("2026-08-31T00:00:00Z"),
+        scheduledDays: 1
+      },
+      {
+        cardId: "card-1",
+        rating: 4,
+        state: 2,
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-02T00:00:00Z"),
+        dueAt: new Date("2026-09-10T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-01T00:00:00Z"),
+        scheduledDays: 8
+      },
+      {
+        cardId: "card-1",
+        rating: 4,
+        state: 2,
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-10T00:00:00Z"),
+        dueAt: new Date("2026-09-20T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-02T00:00:00Z"),
+        scheduledDays: 10
+      },
+      {
+        cardId: "card-1",
+        rating: 0,
+        state: 2,
+        scheduleStatus: "review",
+        reviewTime: new Date("2026-09-20T00:00:00Z"),
+        dueAt: new Date("2026-09-20T00:00:00Z"),
+        lastReviewAt: new Date("2026-09-10T00:00:00Z"),
+        scheduledDays: 0
+      }
+    ]);
+
+    const result = await srsService.getSetReviewInfo("user-1", "set-1");
+    const card = result?.cards[0];
+
+    expect(card?.totalReviews).toBe(4);
+    expect(card?.againCount).toBe(0);
+    expect(card?.hardCount).toBe(0);
+    expect(card?.goodCount).toBe(1);
+    expect(card?.easyCount).toBe(2);
+    expect(card?.history.map((entry) => entry.rating)).toEqual([
+      SrsRating.Good,
+      SrsRating.Easy,
+      SrsRating.Easy,
+      0
+    ]);
+  });
+
   it("includes cards whose review logs exist without a stored SRS state", async () => {
     prisma.set.findUnique.mockResolvedValue({ id: "set-1", authorId: "user-1", cards: [{ id: "card-1" }] });
     prisma.cardSrsState.findMany.mockResolvedValue([]);
@@ -257,6 +322,7 @@ describe("SrsService - getSetReviewInfo", () => {
           againCount: 0,
           hardCount: 0,
           goodCount: 1,
+          easyCount: 0,
           history: [
             {
               rating: SrsRating.Good,

@@ -24,8 +24,10 @@ export const srsCadenceOptions: { value: SrsCadence, label: string }[] = [
  * the denser cadences, and the next day for the once per day cadence and the
  * sparser ones, where "23h" is the longest step that is still due by the next
  * day. The last learning step is the graduating interval, set to the cadence
- * itself for the once per day cadence and the sparser ones, so that cards
- * rated "Took a while"/"Knew right away" return at the selected cadence.
+ * itself for the once per day cadence and the sparser ones. With the native
+ * FSRS-7 learning-step policy, "Took a while" keeps the current learning step
+ * and uses the native step policy, "Got it" advances or graduates, and "Easy"
+ * skips the learning steps and graduates with the FSRS-7 model interval.
  *
  * The once per day preset also raises the desired retention to 96% and caps
  * the maximum interval at two months, so cards rated successfully a few times

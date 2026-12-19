@@ -35,6 +35,9 @@
         @if (data.goodCount > 0) {
           <div class="rating-segment good" [style.flex-grow]="data.goodCount"></div>
         }
+        @if (data.easyCount > 0) {
+          <div class="rating-segment easy" [style.flex-grow]="data.easyCount"></div>
+        }
       </div>
     } @else {
       <p class="review-info-empty">No ratings yet</p>
@@ -61,6 +64,13 @@
         <span class="legend-count">{{ data.goodCount }}×</span>
         <span class="legend-sep">·</span>
         <span class="legend-percent">{{ percent(data.goodCount, data.totalReviews) }}</span>
+      </div>
+      <div class="legend-row">
+        <span class="legend-dot easy"></span>
+        <span class="legend-label">Easy</span>
+        <span class="legend-count">{{ data.easyCount }}×</span>
+        <span class="legend-sep">·</span>
+        <span class="legend-percent">{{ percent(data.easyCount, data.totalReviews) }}</span>
       </div>
     </div>
 

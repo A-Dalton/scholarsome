@@ -9,6 +9,7 @@ describe("SrsService - rate", () => {
     cardId: string,
     dueAt: Date,
     stability: number,
+    stabilityFast: number | null,
     difficulty: number,
     scheduledDays: number,
     learningStep: number,
@@ -16,7 +17,8 @@ describe("SrsService - rate", () => {
     lapses: number,
     state: number,
     scheduleStatus: string,
-    lastReviewAt: Date | null
+    lastReviewAt: Date | null,
+    modelVersion: string
   } | null;
 
   const prisma = {
@@ -29,6 +31,7 @@ describe("SrsService - rate", () => {
 
   beforeEach(async () => {
     stateRow = null;
+    jest.clearAllMocks();
 
     prisma.user.findUnique.mockResolvedValue({
       srsRequestRetention: 0.96,
@@ -71,7 +74,14 @@ describe("SrsService - rate", () => {
    * Replays a review history at the card's due date and returns the last delay
    * between the last review and the next due date.
    */
-  async function replay(ratings: SrsRating[]): Promise<{ state: number, delayHours: number }> {
+  async function replay(ratings: SrsRating[]): Promise<{
+    state: number,
+    learningStep: number,
+    delayHours: number,
+    scheduledDays: number,
+    stabilityFast: number | null,
+    modelVersion: string
+  }> {
     stateRow = null;
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-10-01T00:00:00Z"));
@@ -89,6 +99,7 @@ describe("SrsService - rate", () => {
         cardId: "card-1",
         dueAt: new Date(result.srs.dueAt),
         stability: result.srs.stability,
+        stabilityFast: result.srs.stabilityFast,
         difficulty: result.srs.difficulty,
         scheduledDays: result.srs.scheduledDays,
         learningStep: result.srs.learningStep,
@@ -96,7 +107,8 @@ describe("SrsService - rate", () => {
         lapses: result.srs.lapses,
         state: result.srs.state as number,
         scheduleStatus: result.srs.scheduleStatus,
-        lastReviewAt: result.srs.lastReviewAt ? new Date(result.srs.lastReviewAt) : null
+        lastReviewAt: result.srs.lastReviewAt ? new Date(result.srs.lastReviewAt) : null,
+        modelVersion: result.srs.modelVersion
       };
     }
 
@@ -104,49 +116,70 @@ describe("SrsService - rate", () => {
 
     return {
       state: stateRow.state,
-      delayHours: (stateRow.dueAt.getTime() - lastReview.getTime()) / 3600000
+      learningStep: stateRow.learningStep,
+      delayHours: (stateRow.dueAt.getTime() - lastReview.getTime()) / 3600000,
+      scheduledDays: stateRow.scheduledDays,
+      stabilityFast: stateRow.stabilityFast,
+      modelVersion: stateRow.modelVersion
     };
   }
 
-  it("advances cards rated Took a while through the learning steps instead of keeping them on the first step", async () => {
+  it("keeps cards rated Took a while on the current learning step instead of advancing", async () => {
     const hardHistory = await replay([
-      SrsRating.Hard,
-      SrsRating.Hard,
-      SrsRating.Again,
-      SrsRating.Hard,
-      SrsRating.Hard,
-      SrsRating.Hard,
       SrsRating.Hard,
       SrsRating.Hard,
       SrsRating.Hard
     ]);
 
-    const againHistory = await replay([
-      SrsRating.Again,
-      SrsRating.Again,
-      SrsRating.Hard,
-      SrsRating.Hard,
-      SrsRating.Again,
-      SrsRating.Hard,
-      SrsRating.Hard,
-      SrsRating.Again,
-      SrsRating.Hard,
-      SrsRating.Again
-    ]);
+    expect(hardHistory.state).toBe(SrsState.Learning);
+    expect(hardHistory.learningStep).toBe(0);
+    expect(hardHistory.delayHours).toBeCloseTo(23.5, 10);
+    expect(hardHistory.modelVersion).toBe("FSRS-7");
+    expect(hardHistory.stabilityFast).not.toBeNull();
 
-    expect(hardHistory.state).toBe(SrsState.Review);
-    expect(againHistory.state).toBe(SrsState.Relearning);
+    // A Got it rating graduates the card, while Hard never advances the step
+    const goodHistory = await replay([SrsRating.Good]);
+    expect(goodHistory.state).toBe(SrsState.Review);
+    expect(goodHistory.delayHours).toBe(24);
+  });
 
-    // the card with repeated "Took a while" ratings is scheduled later than
-    // the card whose last review was "Don't know"
-    expect(hardHistory.delayHours).toBeGreaterThan(againHistory.delayHours);
+  it("keeps the current learning step for Hard on a card already on the second learning step", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+    stateRow = {
+      cardId: "card-1",
+      dueAt: new Date("2026-10-01T00:00:00Z"),
+      stability: 2,
+      stabilityFast: 1.6,
+      difficulty: 5,
+      scheduledDays: 1,
+      learningStep: 1,
+      reps: 2,
+      lapses: 0,
+      state: SrsState.Learning,
+      scheduleStatus: "learning",
+      lastReviewAt: new Date("2026-09-30T00:00:00Z"),
+      modelVersion: "FSRS-7"
+    };
+
+    const result = await srsService.rate("user-1", "card-1", SrsRating.Hard);
+
+    expect(result).not.toBeNull();
+    expect(result?.srs.state).toBe(SrsState.Learning);
+    expect(result?.srs.learningStep).toBe(1);
+    expect(result?.srs.scheduledDays).toBeCloseTo(23.5 / 24, 10);
+    expect(result?.srs.modelVersion).toBe("FSRS-7");
+    expect(result?.srs.stabilityFast).not.toBeNull();
   });
 
   it("keeps a card rated Don't know on the first learning step", async () => {
     const result = await replay([SrsRating.Again]);
 
     expect(result.state).toBe(SrsState.Learning);
+    expect(result.learningStep).toBe(0);
     expect(result.delayHours).toBe(23);
+    expect(result.modelVersion).toBe("FSRS-7");
+    expect(result.stabilityFast).not.toBeNull();
   });
 
   it("grows Got it intervals gradually for the Once per day preset", async () => {
@@ -165,5 +198,104 @@ describe("SrsService - rate", () => {
     ]);
     expect(six.delayHours).toBeGreaterThanOrEqual(30 * 24);
     expect(six.delayHours).toBeLessThanOrEqual(60 * 24);
+  });
+
+  it("schedules Easy ratings separately from Got it", async () => {
+    const easy = await replay([SrsRating.Easy]);
+    const good = await replay([SrsRating.Good]);
+
+    expect(easy.state).toBe(SrsState.Review);
+    expect(good.state).toBe(SrsState.Review);
+    expect(easy.delayHours).toBeGreaterThan(good.delayHours);
+    expect(easy.delayHours).toBeGreaterThan(7 * 24);
+    expect(easy.modelVersion).toBe("FSRS-7");
+    expect(easy.stabilityFast).not.toBeNull();
+    expect(typeof easy.stabilityFast).toBe("number");
+  });
+
+  it("persists FSRS-7 model version and stabilityFast on the state and review log", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+
+    const result = await srsService.rate("user-1", "card-1", SrsRating.Good);
+
+    expect(result).not.toBeNull();
+    expect(result?.srs.modelVersion).toBe("FSRS-7");
+    expect(typeof result?.srs.stabilityFast).toBe("number");
+    expect(result?.srs.scheduledDays).toBe(1);
+
+    const upsertArg = (prisma.cardSrsState.upsert as jest.Mock).mock.calls[0][0];
+    expect(upsertArg.create.modelVersion).toBe("FSRS-7");
+    expect(typeof upsertArg.create.stabilityFast).toBe("number");
+    expect(upsertArg.update.modelVersion).toBe("FSRS-7");
+    expect(typeof upsertArg.update.stabilityFast).toBe("number");
+
+    const logArg = (prisma.cardSrsReviewLog.create as jest.Mock).mock.calls[0][0];
+    expect(logArg.data.modelVersion).toBe("FSRS-7");
+    // a fresh card has no pre-review memory state yet
+    expect(logArg.data.stabilityFast).toBe(0);
+    expect(logArg.data.scheduledDays).toBe(0);
+    expect(logArg.data.lastReviewAt).toBeNull();
+    expect(logArg.data.dueAt).toEqual(new Date("2026-10-01T00:00:00Z"));
+    expect(logArg.data.reviewTime).toEqual(new Date("2026-10-01T00:00:00Z"));
+  });
+
+  it("persists fractional FSRS-7 scheduledDays and pre-review values on the log", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+
+    const result = await srsService.rate("user-1", "card-1", SrsRating.Again);
+
+    expect(result?.srs.modelVersion).toBe("FSRS-7");
+    expect(result?.srs.scheduledDays).toBeCloseTo(23 / 24, 10);
+
+    const upsertArg = (prisma.cardSrsState.upsert as jest.Mock).mock.calls[0][0];
+    expect(upsertArg.create.scheduledDays).toBeCloseTo(23 / 24, 10);
+    expect(upsertArg.update.scheduledDays).toBeCloseTo(23 / 24, 10);
+    expect(upsertArg.update.modelVersion).toBe("FSRS-7");
+    expect(typeof upsertArg.update.stabilityFast).toBe("number");
+
+    const logArg = (prisma.cardSrsReviewLog.create as jest.Mock).mock.calls[0][0];
+    expect(logArg.data.modelVersion).toBe("FSRS-7");
+    expect(logArg.data.stabilityFast).toBe(0);
+    expect(logArg.data.scheduledDays).toBe(0);
+  });
+
+  it("routes FSRS-6 fallback cards through FSRS-6 and keeps FSRS-6 logs", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-10-01T12:00:00Z"));
+    stateRow = {
+      cardId: "card-1",
+      dueAt: new Date("2026-10-01T00:00:00Z"),
+      stability: 2,
+      stabilityFast: null,
+      difficulty: 5,
+      scheduledDays: 1,
+      learningStep: 0,
+      reps: 2,
+      lapses: 0,
+      state: SrsState.Review,
+      scheduleStatus: "review",
+      lastReviewAt: new Date("2026-09-30T00:00:00Z"),
+      modelVersion: "FSRS-6"
+    };
+
+    const result = await srsService.rate("user-1", "card-1", SrsRating.Good);
+
+    expect(result).not.toBeNull();
+    expect(result?.srs.modelVersion).toBe("FSRS-6");
+    expect(result?.srs.stabilityFast).toBeNull();
+    expect(result?.srs.state).toBe(SrsState.Review);
+    expect(result?.srs.scheduleStatus).toBe("review");
+    expect(Number.isInteger(result?.srs.scheduledDays)).toBe(true);
+
+    const upsertArg = (prisma.cardSrsState.upsert as jest.Mock).mock.calls[0][0];
+    expect(upsertArg.update.modelVersion).toBe("FSRS-6");
+    expect(upsertArg.update.stabilityFast).toBeNull();
+
+    const logArg = (prisma.cardSrsReviewLog.create as jest.Mock).mock.calls[0][0];
+    expect(logArg.data.modelVersion).toBe("FSRS-6");
+    expect(logArg.data.stabilityFast).toBeNull();
+    expect(logArg.data.scheduledDays).toBe(1);
   });
 });

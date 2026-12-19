@@ -12,6 +12,7 @@ describe("SRS enum mapping", () => {
     expect(SrsRating.Again).toBe(Rating.Again);
     expect(SrsRating.Hard).toBe(Rating.Hard);
     expect(SrsRating.Good).toBe(Rating.Good);
+    expect(SrsRating.Easy).toBe(Rating.Easy);
   });
 
   it("SrsState mirrors the numeric values of the ts-fsrs State enum", () => {

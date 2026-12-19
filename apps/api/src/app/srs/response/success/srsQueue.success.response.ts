@@ -14,6 +14,13 @@ export class SrsCardStateEntity {
     stability: number;
 
   @ApiProperty({
+    description: "Fast trace stability of the card within the SRS (FSRS-7), or null for FSRS-6 cards",
+    example: 0,
+    nullable: true
+  })
+    stabilityFast: number | null;
+
+  @ApiProperty({
     description: "Difficulty of the card within the SRS",
     example: 0
   })
@@ -61,6 +68,12 @@ export class SrsCardStateEntity {
     example: "review"
   })
     scheduleStatus: string;
+
+  @ApiProperty({
+    description: "Model version of the SRS state (FSRS-6 or FSRS-7)",
+    example: "FSRS-7"
+  })
+    modelVersion: string;
 }
 
 export class SrsCardEntity {

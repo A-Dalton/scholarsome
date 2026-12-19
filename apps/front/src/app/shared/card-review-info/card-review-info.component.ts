@@ -95,13 +95,14 @@ export class CardReviewInfoComponent implements OnInit {
    * rating, and null keeps the standard color for cards that have not been
    * reviewed yet
    */
-  protected iconClass(): "again" | "hard" | "good" | null {
+  protected iconClass(): "again" | "hard" | "good" | "easy" | null {
     const info = this.info();
     if (!info || info.totalReviews === 0) return null;
 
-    if (info.againCount >= info.hardCount && info.againCount >= info.goodCount) return "again";
-    if (info.hardCount >= info.goodCount) return "hard";
-    return "good";
+    if (info.againCount >= info.hardCount && info.againCount >= info.goodCount && info.againCount >= info.easyCount) return "again";
+    if (info.hardCount >= info.goodCount && info.hardCount >= info.easyCount) return "hard";
+    if (info.goodCount >= info.easyCount) return "good";
+    return "easy";
   }
 
   /**

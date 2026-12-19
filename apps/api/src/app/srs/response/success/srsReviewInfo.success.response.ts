@@ -2,13 +2,13 @@ import { ApiProperty } from "@nestjs/swagger";
 
 export class SrsReviewHistoryEntryEntity {
   @ApiProperty({
-    description: "Rating the review was rated with (1 = Again, 2 = Hard, 3 = Good)",
+    description: "Rating the review was rated with (1–4: 1 = Again, 2 = Hard, 3 = Good, 4 = Easy)",
     example: 3
   })
     rating: number;
 
   @ApiProperty({
-    description: "State of the card before the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning)",
+    description: "State of the card before the review (0 = New, 1 = Learning, 2 = Review, 3 = Relearning); ratings use 1–4, with 4 = Easy",
     example: 2
   })
     state: number;
@@ -61,7 +61,7 @@ export class SrsCardReviewInfoEntity {
     dueAt: string | null;
 
   @ApiProperty({
-    description: "Current state of the card (0 = New, 1 = Learning, 2 = Review, 3 = Relearning), where New is also returned for cards that have never been reviewed, or null when the state could not be determined",
+    description: "Current state of the card (0 = New, 1 = Learning, 2 = Review, 3 = Relearning), where New is also returned for cards that have never been reviewed, or null when the state could not be determined; ratings use 1–4, with 4 = Easy",
     example: 2,
     nullable: true
   })
@@ -110,6 +110,12 @@ export class SrsCardReviewInfoEntity {
     example: 0
   })
     goodCount: number;
+
+  @ApiProperty({
+    description: "Amount of reviews rated with Easy",
+    example: 0
+  })
+    easyCount: number;
 
   @ApiProperty({
     description: "The most recent reviews of the card, ordered from oldest to newest",

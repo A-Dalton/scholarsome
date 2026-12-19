@@ -24,6 +24,7 @@ The icon itself is colored by the rating that the card has received the most, so
 - **Red** - mostly rated "Don't know"
 - **Yellow** - mostly rated "Took a while"
 - **Green** - mostly rated "Got it"
+- **Blue** - mostly rated "Easy"
 
 Cards that have not been reviewed yet keep the standard color.
 
@@ -39,13 +40,14 @@ At the top, a pill shows when the card is due next, for example "New", "Due now"
 
 ### Ratings
 
-The "Ratings" section counts every rating that the card has received so far, shown as a bar with three colors and a legend underneath. Each row of the legend shows a rating, how many times you chose it (for example "3x"), and the percentage of all reviews it makes up.
+The "Ratings" section counts every rating that the card has received so far, shown as a bar with four colors and a legend underneath. Each row of the legend shows a rating, how many times you chose it (for example "3x"), and the percentage of all reviews it makes up.
 
-The three ratings are the same ones you give to cards during a review:
+The four ratings are the same ones you give to cards during a review:
 
 - **Don't know** - the card was forgotten
 - **Took a while** - the card was remembered, but with difficulty
 - **Got it** - the card was remembered easily
+- **Easy** - the card was remembered immediately
 
 A bar with mostly green and no red is a good sign. A wide red segment means the card keeps being forgotten, which is why it keeps coming back in your reviews.
 

@@ -38,6 +38,25 @@ describe("SrsService - getQueue", () => {
     jest.restoreAllMocks();
   });
 
+  function storedState(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      cardId: "card-1",
+      dueAt: new Date("2026-10-01T00:00:00Z"),
+      stability: 0,
+      stabilityFast: 0,
+      difficulty: 0,
+      scheduledDays: 0,
+      learningStep: 0,
+      reps: 0,
+      lapses: 0,
+      state: 2,
+      scheduleStatus: "review",
+      lastReviewAt: null,
+      modelVersion: "FSRS-7",
+      ...overrides
+    };
+  }
+
   it("shuffles cards that share the same state and due date", async () => {
     prisma.user.findUnique.mockResolvedValue({ id: "user-1" });
     prisma.set.findUnique.mockResolvedValue({
@@ -80,32 +99,8 @@ describe("SrsService - getQueue", () => {
       ]
     });
     prisma.cardSrsState.findMany.mockResolvedValue([
-      {
-        cardId: "card-later",
-        dueAt: later,
-        stability: 0,
-        difficulty: 0,
-        scheduledDays: 0,
-        learningStep: 0,
-        reps: 0,
-        lapses: 0,
-        state: 2,
-        scheduleStatus: "review",
-        lastReviewAt: null
-      },
-      {
-        cardId: "card-soon",
-        dueAt: soon,
-        stability: 0,
-        difficulty: 0,
-        scheduledDays: 0,
-        learningStep: 0,
-        reps: 0,
-        lapses: 0,
-        state: 2,
-        scheduleStatus: "review",
-        lastReviewAt: null
-      }
+      storedState({ cardId: "card-later", dueAt: later }),
+      storedState({ cardId: "card-soon", dueAt: soon })
     ]);
 
     // the random keys are stacked against the expected order, so that only
@@ -119,6 +114,94 @@ describe("SrsService - getQueue", () => {
 
     expect(result?.cards.map((card) => card.card.id)).toEqual(["card-new", "card-later", "card-soon"]);
     expect(result?.cards.map((card) => card.srs.state)).toEqual([SrsState.New, SrsState.Review, SrsState.Review]);
+  });
+
+  it("returns FSRS-7 new cards with stabilityFast and modelVersion", async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    prisma.set.findUnique.mockResolvedValue({
+      id: "set-1",
+      authorId: "user-1",
+      cards: [{ id: "card-new", index: 0 }]
+    });
+    prisma.cardSrsState.findMany.mockResolvedValue([]);
+
+    const result = await srsService.getQueue("user-1", undefined, "set-1");
+    const srs = result?.cards[0].srs;
+
+    expect(srs?.state).toBe(SrsState.New);
+    expect(srs?.scheduleStatus).toBe("new");
+    expect(srs?.modelVersion).toBe("FSRS-7");
+    expect(srs?.stabilityFast).toBe(0);
+    expect(srs?.stability).toBe(0);
+    expect(srs?.difficulty).toBe(0);
+  });
+
+  it("parses FSRS-6 fallback rows with the FSRS-6 schema and keeps stabilityFast null", async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    prisma.set.findUnique.mockResolvedValue({
+      id: "set-1",
+      authorId: "user-1",
+      cards: [{ id: "card-fsrs6", index: 0 }]
+    });
+    prisma.cardSrsState.findMany.mockResolvedValue([
+      storedState({
+        cardId: "card-fsrs6",
+        dueAt: new Date(Date.now() - 3600000),
+        stability: 2,
+        stabilityFast: null,
+        difficulty: 5,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 2,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: new Date("2026-09-30T00:00:00Z"),
+        modelVersion: "FSRS-6"
+      })
+    ]);
+
+    const result = await srsService.getQueue("user-1", undefined, "set-1");
+    const srs = result?.cards[0].srs;
+
+    expect(result?.cards.map((card) => card.card.id)).toEqual(["card-fsrs6"]);
+    expect(srs?.modelVersion).toBe("FSRS-6");
+    expect(srs?.stabilityFast).toBeNull();
+    expect(srs?.stability).toBe(2);
+    expect(srs?.difficulty).toBe(5);
+  });
+
+  it("keeps FSRS-7 stored rows with their stabilityFast and modelVersion", async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    prisma.set.findUnique.mockResolvedValue({
+      id: "set-1",
+      authorId: "user-1",
+      cards: [{ id: "card-fsrs7", index: 0 }]
+    });
+    prisma.cardSrsState.findMany.mockResolvedValue([
+      storedState({
+        cardId: "card-fsrs7",
+        dueAt: new Date(Date.now() - 3600000),
+        stability: 2,
+        stabilityFast: 1.6,
+        difficulty: 5,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 2,
+        lapses: 0,
+        state: 2,
+        scheduleStatus: "review",
+        lastReviewAt: new Date("2026-09-30T00:00:00Z"),
+        modelVersion: "FSRS-7"
+      })
+    ]);
+
+    const result = await srsService.getQueue("user-1", undefined, "set-1");
+    const srs = result?.cards[0].srs;
+
+    expect(result?.cards.map((card) => card.card.id)).toEqual(["card-fsrs7"]);
+    expect(srs?.modelVersion).toBe("FSRS-7");
+    expect(srs?.stabilityFast).toBe(1.6);
   });
 
   it("shuffles ties within each due date group without mixing the groups", async () => {
@@ -137,45 +220,9 @@ describe("SrsService - getQueue", () => {
       ]
     });
     prisma.cardSrsState.findMany.mockResolvedValue([
-      {
-        cardId: "review-a",
-        dueAt: soon,
-        stability: 0,
-        difficulty: 0,
-        scheduledDays: 0,
-        learningStep: 0,
-        reps: 0,
-        lapses: 0,
-        state: 2,
-        scheduleStatus: "review",
-        lastReviewAt: null
-      },
-      {
-        cardId: "review-b",
-        dueAt: soon,
-        stability: 0,
-        difficulty: 0,
-        scheduledDays: 0,
-        learningStep: 0,
-        reps: 0,
-        lapses: 0,
-        state: 2,
-        scheduleStatus: "review",
-        lastReviewAt: null
-      },
-      {
-        cardId: "review-c",
-        dueAt: later,
-        stability: 0,
-        difficulty: 0,
-        scheduledDays: 0,
-        learningStep: 0,
-        reps: 0,
-        lapses: 0,
-        state: 2,
-        scheduleStatus: "review",
-        lastReviewAt: null
-      }
+      storedState({ cardId: "review-a", dueAt: soon }),
+      storedState({ cardId: "review-b", dueAt: soon }),
+      storedState({ cardId: "review-c", dueAt: later })
     ]);
 
     jest.spyOn(Math, "random")
@@ -209,11 +256,11 @@ describe("SrsService - getQueue", () => {
       ]
     });
     prisma.cardSrsState.findMany.mockResolvedValue([
-      { cardId: "card-due", dueAt: due, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
-      { cardId: "card-1h", dueAt: withinHour, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
-      { cardId: "card-4h", dueAt: within4Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
-      { cardId: "card-24h", dueAt: within24Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null },
-      { cardId: "card-72h", dueAt: within72Hours, stability: 0, difficulty: 0, scheduledDays: 0, learningStep: 0, reps: 0, lapses: 0, state: 2, scheduleStatus: "review", lastReviewAt: null }
+      storedState({ cardId: "card-due", dueAt: due }),
+      storedState({ cardId: "card-1h", dueAt: withinHour }),
+      storedState({ cardId: "card-4h", dueAt: within4Hours }),
+      storedState({ cardId: "card-24h", dueAt: within24Hours }),
+      storedState({ cardId: "card-72h", dueAt: within72Hours })
     ]);
 
     const result = await srsService.getQueue("user-1", undefined, "set-1");

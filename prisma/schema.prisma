@@ -111,21 +111,23 @@ model Card {
   @@index([setId])
 }
 
-// SRS state of a card (ts-fsrs v6 `Card`) stored per user, as the same card can be studied by multiple users
+// SRS state of a card (ts-fsrs scheduler card) stored per user, as the same card can be studied by multiple users
 model CardSrsState {
   id            String    @id @default(uuid())
   userId        String
   cardId        String
   dueAt         DateTime
   stability     Float
+  stabilityFast Float?
   difficulty    Float
-  scheduledDays Int
+  scheduledDays Float
   learningStep  Int
   reps          Int
   lapses        Int
   state         Int
   scheduleStatus String
   lastReviewAt  DateTime?
+  modelVersion  String    @default("FSRS-6")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -137,9 +139,9 @@ model CardSrsState {
   @@index([cardId])
 }
 
-// History of every SRS review of a card (ts-fsrs v6 `revlog`) stored per user,
-// used for statistics. Historical v5 logs do not necessarily contain a full
-// pre-review snapshot, so they are not used as rollback inputs.
+// History of every SRS review of a card (ts-fsrs `revlog`) stored per user,
+// used for statistics. Historical logs are read-only; old FSRS-6 logs are not
+// rewritten or used as FSRS-7 rollback inputs.
 model CardSrsReviewLog {
   id              String   @id @default(uuid())
   userId          String
@@ -152,9 +154,11 @@ model CardSrsReviewLog {
   lastReviewAt    DateTime?
   reviewTime      DateTime
   stability       Float
+  stabilityFast   Float?
   difficulty      Float
-  scheduledDays   Int
+  scheduledDays   Float
   learningStep    Int
+  modelVersion    String   @default("FSRS-6")
   createdAt       DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)

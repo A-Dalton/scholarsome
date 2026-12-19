@@ -16,7 +16,8 @@ describe("CardReviewInfoComponent", () => {
     totalReviews: 4,
     againCount: 0,
     hardCount: 0,
-    goodCount: 4,
+    goodCount: 0,
+    easyCount: 0,
     history: []
   };
 
@@ -30,7 +31,7 @@ describe("CardReviewInfoComponent", () => {
   function dominantClass(overrides: Partial<SrsCardReviewInfo>): string | null {
     const fixture = render({ ...reviewed, ...overrides });
     const button = fixture.nativeElement.querySelector(".review-info-button") as HTMLElement;
-    return ["again", "hard", "good"].find((rating) => button.classList.contains(rating)) ?? null;
+    return ["again", "hard", "good", "easy"].find((rating) => button.classList.contains(rating)) ?? null;
   }
 
   beforeEach(() => {
@@ -60,9 +61,17 @@ describe("CardReviewInfoComponent", () => {
     // ties are broken towards the worse rating
     expect(dominantClass({ againCount: 2, goodCount: 2 })).toBe("again");
     expect(dominantClass({ hardCount: 2, goodCount: 2 })).toBe("hard");
+    expect(dominantClass({ goodCount: 2, easyCount: 2 })).toBe("good");
+  });
+
+  it("colors the icon easy when Easy is the dominant rating", () => {
+    expect(dominantClass({ easyCount: 4 })).toBe("easy");
+    expect(dominantClass({ easyCount: 3, goodCount: 1 })).toBe("easy");
+    // ties are broken towards the worse rating
+    expect(dominantClass({ goodCount: 2, easyCount: 2 })).toBe("good");
   });
 
   it("keeps the standard icon color for cards that have not been reviewed yet", () => {
-    expect(dominantClass({ totalReviews: 0, againCount: 0, hardCount: 0, goodCount: 0 })).toBeNull();
+    expect(dominantClass({ totalReviews: 0, againCount: 0, hardCount: 0, goodCount: 0, easyCount: 0 })).toBeNull();
   });
 });

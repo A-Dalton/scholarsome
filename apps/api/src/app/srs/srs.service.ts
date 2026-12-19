@@ -11,187 +11,102 @@ import {
   SrsState,
   SrsUpcomingBuckets
 } from "@scholarsome/shared";
+import { dateChrono, defineScheduler, Rating, State, type Grade, type StepUnit } from "ts-fsrs";
 import {
-  ConvertStepUnitToMinutes,
-  dateChrono,
-  defineMiddleware,
-  defineScheduler,
-  Rating,
-  State,
-  type Grade,
-  type StepUnit
-} from "ts-fsrs";
-import {
-  learningStepFieldsSchema,
-  learningStepsConfigSchema,
-  schedulerDesiredRetentionMiddleware,
-  schedulerFuzzingMiddleware,
-  schedulerMaximumIntervalMiddleware,
-  schedulerMonotonicIntervalMiddleware,
-  schedulerScheduledDaysMiddleware,
-  schedulerStatsMiddleware
-} from "ts-fsrs/middlewares";
-import { FSRS6_DEFAULT_WEIGHTS, FSRS6Model, migrateFSRS6Parameters } from "ts-fsrs/models/fsrs-6";
-import { PrismaService } from "../providers/database/prisma/prisma.service";
-
-type CustomLearningStep = {
-  intervalDays: number;
-  nextStep: number;
-};
-
-// The scheduler exposes the interval cache as a readonly property in its public
-// type, but the middleware contract intentionally updates it in place.
-type MutableReviewCandidate = {
-  nextInterval: (memoryState: Readonly<Record<string, unknown>>, desiredRetention: number) => number;
-  step: (grade: Grade) => Readonly<Record<string, unknown>>;
-  findGrade: (memoryState: Readonly<Record<string, unknown>>) => Grade | undefined;
-  desiredRetention: Record<Grade, number>;
-};
-
-/**
- * Reproduces the application's v5 learning-steps strategy: a card rated
- * "Took a while" advances to the next step (or repeats a single step with a
- * 1.5x delay), while a card rated "Knew right away" advances through the steps.
- * At the last step both ratings graduate with the FSRS model interval.
- */
-function customLearningSteps(
-  config: { learningSteps: ReadonlyArray<StepUnit>, relearningSteps: ReadonlyArray<StepUnit> },
-  state: State,
-  currentStep: number
-): Partial<Record<Grade, CustomLearningStep>> {
-  const steps = state === State.Relearning || state === State.Review ? config.relearningSteps : config.learningSteps;
-  if (steps.length === 0 || currentStep >= steps.length) return {};
-
-  const firstMinutes = ConvertStepUnitToMinutes(steps[0]);
-  const result: Partial<Record<Grade, CustomLearningStep>> = {
-    [Rating.Again]: { intervalDays: firstMinutes / 1440, nextStep: 0 }
-  };
-
-  if (state === State.Review) return result;
-
-  if (steps.length === 1) {
-    result[Rating.Hard] = {
-      intervalDays: Math.round(firstMinutes * 1.5) / 1440,
-      nextStep: 0
-    };
-    return result;
-  }
-
-  const nextStep = currentStep + 1;
-  if (nextStep < steps.length) {
-    const currentMinutes = ConvertStepUnitToMinutes(steps[currentStep]);
-    const nextMinutes = ConvertStepUnitToMinutes(steps[nextStep]);
-    result[Rating.Hard] = {
-      intervalDays: Math.round((currentMinutes + nextMinutes) / 2) / 1440,
-      nextStep
-    };
-    result[Rating.Good] = {
-      intervalDays: nextMinutes / 1440,
-      nextStep
-    };
-  } else {
-    result[Rating.Hard] = { intervalDays: 0, nextStep: steps.length };
-    result[Rating.Good] = { intervalDays: 0, nextStep: steps.length };
-  }
-
-  return result;
-}
-
-function nextLearningState(state: State): State {
-  if (state === State.New) return State.Learning;
-  if (state === State.Review) return State.Relearning;
-  return state;
-}
-
-const customLearningStepsMiddleware = defineMiddleware({
-  name: Symbol("scholarsome-learning-steps"),
-  schema: {
-    config: learningStepsConfigSchema,
-    card: learningStepFieldsSchema,
-    revlog: learningStepFieldsSchema
-  },
-  defaultValue: {
-    card() {
-      return { learningStep: 0 };
-    }
-  },
-  handlers: {
-    nextInterval(ctx, next) {
-      if (!ctx.config.enableShortTerm) {
-        next();
-        return;
-      }
-
-      const steps = customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep);
-      const candidate = ctx.candidate as MutableReviewCandidate;
-      const modelNextInterval = candidate.nextInterval;
-      candidate.nextInterval = (memoryState, desiredRetention) => {
-        const grade = candidate.findGrade(memoryState);
-        const step = grade === undefined ? undefined : steps[grade];
-        if (step !== undefined && step.intervalDays > 0) return step.intervalDays;
-        return modelNextInterval(memoryState, desiredRetention);
-      };
-
-      next();
-      const step = steps[ctx.input.grade];
-      if (step !== undefined && step.intervalDays > 0) {
-        ctx.scheduledDays = step.intervalDays;
-        return;
-      }
-
-      // v5 applied the model interval directly for non-Review cards with no
-      // applicable learning step. Do not apply the Review-state monotonic
-      // interval policy to New/Learning/Relearning cards.
-      if (ctx.input.card.state !== State.Review) {
-        ctx.scheduledDays = modelNextInterval(
-          candidate.step(ctx.input.grade),
-          candidate.desiredRetention[ctx.input.grade]
-        );
-      }
-    },
-    review(ctx, next) {
-      const steps = ctx.config.enableShortTerm
-        ? customLearningSteps(ctx.config, ctx.input.card.state, ctx.input.card.learningStep)
-        : {};
-      next();
-
-      const step = steps[ctx.input.grade];
-      ctx.result.revlog.learningStep = ctx.input.card.learningStep;
-      ctx.result.card.learningStep = 0;
-
-      if (step !== undefined && step.intervalDays > 0 && step.intervalDays < ctx.config.graduatingInterval) {
-        ctx.result.card.state = nextLearningState(ctx.input.card.state);
-        ctx.result.card.scheduleStatus = "learning";
-        ctx.result.card.learningStep = Math.max(0, step.nextStep);
-      } else {
-        ctx.result.card.state = State.Review;
-        ctx.result.card.scheduleStatus = "review";
-      }
-    },
-    rollback(ctx, next) {
-      next();
-      ctx.result.card.learningStep = ctx.input.revlog.learningStep;
-    }
-  }
-});
-
-export const schedulerDefinition = defineScheduler({
-  model: FSRS6Model,
-  chrono: dateChrono
-}).use(
   schedulerDesiredRetentionMiddleware,
   schedulerFuzzingMiddleware,
   schedulerStatsMiddleware,
   schedulerScheduledDaysMiddleware,
-  customLearningStepsMiddleware,
+  schedulerLearningStepsMiddleware,
   schedulerMaximumIntervalMiddleware,
   schedulerMonotonicIntervalMiddleware
-);
+} from "ts-fsrs/middlewares";
+import { FSRS7_DEFAULT_WEIGHTS, FSRS7Model } from "ts-fsrs/models/fsrs-7";
+// FSRS-6 fallback scheduler for cards whose history is incomplete
+import { FSRS6_DEFAULT_WEIGHTS, FSRS6Model, migrateFSRS6Parameters } from "ts-fsrs/models/fsrs-6";
+import { PrismaService } from "../providers/database/prisma/prisma.service";
+
+export const FSRS7_MODEL_VERSION = "FSRS-7";
+export const FSRS6_MODEL_VERSION = "FSRS-6";
+export type SrsModelVersion = typeof FSRS7_MODEL_VERSION | typeof FSRS6_MODEL_VERSION;
+
+const schedulerMiddlewares = [
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerStatsMiddleware,
+  schedulerScheduledDaysMiddleware,
+  schedulerLearningStepsMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware
+] as const;
+
+export const schedulerDefinition = defineScheduler({
+  model: FSRS7Model,
+  chrono: dateChrono
+}).use(...schedulerMiddlewares);
 
 export type Scheduler = ReturnType<typeof schedulerDefinition.create>;
 export type Card = ReturnType<Scheduler["newCard"]>;
 export type Revlog = ReturnType<Scheduler["review"]>["revlog"];
+
+// FSRS-6 cards with incomplete history stay on FSRS-6 and are routed through
+// this internal fallback scheduler; they are parsed with its schema and carry
+// no stabilityFast field.
+const fsrs6SchedulerDefinition = defineScheduler({
+  model: FSRS6Model,
+  chrono: dateChrono
+}).use(...schedulerMiddlewares);
+
+type Fsrs6Scheduler = ReturnType<typeof fsrs6SchedulerDefinition.create>;
+type Fsrs6Card = ReturnType<Fsrs6Scheduler["newCard"]>;
+type Fsrs6Revlog = ReturnType<Fsrs6Scheduler["review"]>["revlog"];
+
 type SchedulerConfigInput = Parameters<typeof schedulerDefinition.create>[0]["config"];
+type Fsrs6SchedulerConfigInput = Parameters<typeof fsrs6SchedulerDefinition.create>[0]["config"];
+type SrsUserConfig = {
+  srsRequestRetention: number | null,
+  srsMaximumInterval: number | null,
+  srsW: Prisma.JsonValue | null,
+  srsEnableFuzz: boolean | null,
+  srsEnableShortTerm: boolean | null,
+  srsLearningSteps: Prisma.JsonValue | null,
+  srsRelearningSteps: Prisma.JsonValue | null
+};
+
+type CardStateData = {
+  dueAt: Date,
+  stability: number,
+  stabilityFast: number | null,
+  difficulty: number,
+  scheduledDays: number,
+  learningStep: number,
+  reps: number,
+  lapses: number,
+  state: number,
+  scheduleStatus: string,
+  lastReviewAt: Date | null,
+  modelVersion: string
+};
+
+type RevlogStateData = {
+  state: number,
+  scheduleStatus: string,
+  dueAt: Date,
+  lastReviewAt: Date | null,
+  reviewTime: Date,
+  stability: number,
+  stabilityFast: number | null,
+  difficulty: number,
+  scheduledDays: number,
+  learningStep: number,
+  modelVersion: string
+};
+
+type ReviewOutcome = {
+  srsState: SrsCardState,
+  stateData: CardStateData,
+  revlogData: RevlogStateData
+};
 
 @Injectable()
 export class SrsService {
@@ -322,64 +237,67 @@ export class SrsService {
   private readonly defaultRelearningSteps: StepUnit[] = ["23h"];
 
   /**
-   * Builds an independent scheduler instance for one user's configuration.
-   * The reusable scheduler definition is kept at module scope.
+   * Builds an independent FSRS-7 scheduler instance for one user's configuration.
    *
    * @param user User object containing the SRS parameter columns
    *
-   * @returns ts-fsrs v6 scheduler
+   * @returns ts-fsrs FSRS-7 scheduler
    */
-  private buildScheduler(user: {
-    srsRequestRetention: number | null,
-    srsMaximumInterval: number | null,
-    srsW: Prisma.JsonValue | null,
-    srsEnableFuzz: boolean | null,
-    srsEnableShortTerm: boolean | null,
-    srsLearningSteps: Prisma.JsonValue | null,
-    srsRelearningSteps: Prisma.JsonValue | null
-  }): Scheduler {
-    return schedulerDefinition.create({ config: this.buildSchedulerConfig(user) });
+  private buildFsrs7Scheduler(user: SrsUserConfig): Scheduler {
+    return schedulerDefinition.create({
+      config: this.buildSchedulerConfig(user, FSRS7_MODEL_VERSION)
+    });
   }
 
   /**
-   * Builds the v6 scheduler configuration from the user columns, preserving the
-   * stored FSRS-6 weights, learning steps and scheduling policy.
+   * Builds the FSRS-6 fallback scheduler for cards with incomplete history.
    *
    * @param user User object containing the SRS parameter columns
    *
+   * @returns ts-fsrs FSRS-6 scheduler
+   */
+  private buildFsrs6Scheduler(user: SrsUserConfig): Fsrs6Scheduler {
+    return fsrs6SchedulerDefinition.create({
+      config: this.buildSchedulerConfig(user, FSRS6_MODEL_VERSION)
+    });
+  }
+
+  /**
+   * Parses the stored learning/relearning steps of the user, falling back to
+   * the ONCE_PER_DAY defaults when the stored values are invalid
+   *
+   * @param value Value of a Prisma `Json` column
+   *
+   * @returns Valid steps or null
+   */
+  private parseSteps(value: Prisma.JsonValue | null): StepUnit[] | null {
+    const parsed = this.parseJsonArray(value);
+    if (parsed === null) return null;
+
+    const isStep = (step: unknown): step is StepUnit => typeof step === "string" && /^\d+(?:\.\d+)?(?:m|h|d)$/.test(step);
+    return parsed.every(isStep) ? parsed as StepUnit[] : null;
+  }
+
+  /**
+   * Builds the scheduler configuration from the user columns.
+   *
+   * FSRS-7 always uses its native 34 default weights with fractional days, as
+   * FSRS-6 weights cannot be reused or converted for FSRS-7. The FSRS-6
+   * fallback preserves the stored FSRS-6 weights and non-fractional scheduling
+   * so incomplete-history cards keep their FSRS-6 configuration.
+   *
+   * @param user User object containing the SRS parameter columns
+   * @param modelVersion Model version to build the configuration for
+   *
    * @returns Configuration accepted by the scheduler definition
    */
-  private buildSchedulerConfig(user: {
-    srsRequestRetention: number | null,
-    srsMaximumInterval: number | null,
-    srsW: Prisma.JsonValue | null,
-    srsEnableFuzz: boolean | null,
-    srsEnableShortTerm: boolean | null,
-    srsLearningSteps: Prisma.JsonValue | null,
-    srsRelearningSteps: Prisma.JsonValue | null
-  }): SchedulerConfigInput {
-    const parsedW = this.parseJsonArray(user.srsW);
-    const parsedLearningSteps = this.parseJsonArray(user.srsLearningSteps);
-    const parsedRelearningSteps = this.parseJsonArray(user.srsRelearningSteps);
-
-    const isStep = (value: unknown): value is StepUnit => typeof value === "string" && /^\d+(?:m|h|d)$/.test(value);
-
-    const weights = parsedW !== null && parsedW.length > 0 && parsedW.every((n) => typeof n === "number")
-      ? migrateFSRS6Parameters(parsedW as number[])
-      : [...FSRS6_DEFAULT_WEIGHTS];
-
-    const learningSteps = parsedLearningSteps !== null && parsedLearningSteps.every(isStep)
-      ? parsedLearningSteps as StepUnit[]
-      : this.defaultLearningSteps;
-    const relearningSteps = parsedRelearningSteps !== null && parsedRelearningSteps.every(isStep)
-      ? parsedRelearningSteps as StepUnit[]
-      : this.defaultRelearningSteps;
-
-    return {
-      weights,
-      fractionalDays: false,
+  private buildSchedulerConfig(user: SrsUserConfig, modelVersion: typeof FSRS7_MODEL_VERSION): SchedulerConfigInput;
+  private buildSchedulerConfig(user: SrsUserConfig, modelVersion: typeof FSRS6_MODEL_VERSION): Fsrs6SchedulerConfigInput;
+  private buildSchedulerConfig(user: SrsUserConfig, modelVersion: SrsModelVersion): SchedulerConfigInput | Fsrs6SchedulerConfigInput {
+    const learningSteps = this.parseSteps(user.srsLearningSteps) ?? this.defaultLearningSteps;
+    const relearningSteps = this.parseSteps(user.srsRelearningSteps) ?? this.defaultRelearningSteps;
+    const common = {
       enableShortTerm: user.srsEnableShortTerm ?? true,
-      numRelearningSteps: relearningSteps.length,
       desiredRetention: user.srsRequestRetention ?? 0.9,
       learningSteps,
       relearningSteps,
@@ -387,62 +305,102 @@ export class SrsService {
       allowModelOverride: false,
       enableFuzz: user.srsEnableFuzz ?? false,
       maximumInterval: user.srsMaximumInterval ?? 36500,
-      // v5's forget() default kept counters; configure explicitly for v6 stats middleware
       clearStatsOnForget: false
+    };
+
+    if (modelVersion === FSRS6_MODEL_VERSION) {
+      const parsedW = this.parseJsonArray(user.srsW);
+      const weights = parsedW !== null && parsedW.length > 0 && parsedW.every((n) => typeof n === "number")
+        ? migrateFSRS6Parameters(parsedW as number[])
+        : [...FSRS6_DEFAULT_WEIGHTS];
+
+      return {
+        ...common,
+        fractionalDays: false,
+        numRelearningSteps: relearningSteps.length,
+        weights
+      };
+    }
+
+    return {
+      ...common,
+      fractionalDays: true,
+      weights: [...FSRS7_DEFAULT_WEIGHTS]
     };
   }
 
-  /**
-   * Converts a persisted `CardSrsState` row into a v6 scheduler card.
-   * Dates are validated by the scheduler's card schema.
-   *
-   * @param state `CardSrsState` row of the user and card
-   *
-   * @returns ts-fsrs v6 `Card` object
-   */
-  private rowToFsrsCard(state: PrismaCardSrsState): Card {
+  private rowCardFields(state: PrismaCardSrsState) {
     const scheduleStatus = state.state === SrsState.New
       ? "new"
       : state.state === SrsState.Review ? "review" : "learning";
 
-    return schedulerDefinition.schema.card.parse({
+    return {
       cardId: state.cardId,
       dueAt: state.dueAt,
       lastReviewAt: state.state === SrsState.New ? null : state.lastReviewAt,
-      stability: state.stability,
-      difficulty: state.difficulty,
       scheduledDays: state.scheduledDays,
       learningStep: state.state === SrsState.New || state.state === SrsState.Review ? 0 : state.learningStep,
       reps: state.reps,
       lapses: state.lapses,
       state: state.state as number as State,
       scheduleStatus
+    };
+  }
+
+  private rowToFsrs7Card(state: PrismaCardSrsState): Card {
+    if (state.stabilityFast === null) {
+      throw new Error(`FSRS-7 state for card ${state.cardId} is missing stabilityFast`);
+    }
+
+    return schedulerDefinition.schema.card.parse({
+      ...this.rowCardFields(state),
+      stability: state.stability,
+      stabilityFast: state.stabilityFast,
+      difficulty: state.difficulty
+    });
+  }
+
+  private rowToFsrs6Card(state: PrismaCardSrsState): Fsrs6Card {
+    return fsrs6SchedulerDefinition.schema.card.parse({
+      ...this.rowCardFields(state),
+      stability: state.stability,
+      difficulty: state.difficulty
     });
   }
 
   /**
-   * Converts a v6 scheduler card into the data of a `CardSrsState` row,
+   * Converts a persisted `CardSrsState` row into a scheduler card, choosing the
+   * schema of the row's model version.
+   *
+   * @param state `CardSrsState` row of the user and card
+   *
+   * @returns ts-fsrs scheduler `Card` object
+   */
+  private rowToFsrsCard(state: PrismaCardSrsState): Card | Fsrs6Card {
+    return state.modelVersion === FSRS7_MODEL_VERSION
+      ? this.rowToFsrs7Card(state)
+      : this.rowToFsrs6Card(state);
+  }
+
+  /**
+   * Converts a scheduler card into the data of a `CardSrsState` row,
    * without the user and card references
    *
-   * @param card ts-fsrs v6 `Card` object
+   * @param card ts-fsrs scheduler card
+   * @param modelVersion Model version of the card
+   * @param stabilityFast Stability of the fast trace, or null for FSRS-6 cards
    *
    * @returns Data object for creating or updating a `CardSrsState` row
    */
-  private fsrsCardToStateData(card: Card): {
-    dueAt: Date,
-    stability: number,
-    difficulty: number,
-    scheduledDays: number,
-    learningStep: number,
-    reps: number,
-    lapses: number,
-    state: number,
-    scheduleStatus: string,
-    lastReviewAt: Date | null
-  } {
+  private fsrsCardToStateData<T extends Card | Fsrs6Card>(
+    card: T,
+    modelVersion: SrsModelVersion,
+    stabilityFast: number | null
+  ): CardStateData {
     return {
       dueAt: card.dueAt,
       stability: card.stability,
+      stabilityFast,
       difficulty: card.difficulty,
       scheduledDays: card.scheduledDays,
       learningStep: card.learningStep,
@@ -450,21 +408,29 @@ export class SrsService {
       lapses: card.lapses,
       state: card.state as number,
       scheduleStatus: card.scheduleStatus,
-      lastReviewAt: card.lastReviewAt ?? null
+      lastReviewAt: card.lastReviewAt ?? null,
+      modelVersion
     };
   }
 
   /**
-   * Converts a v6 scheduler card into its serializable representation
+   * Converts a scheduler card into its serializable representation
    *
-   * @param card ts-fsrs v6 `Card` object
+   * @param card ts-fsrs scheduler card
+   * @param modelVersion Model version of the card
+   * @param stabilityFast Stability of the fast trace, or null for FSRS-6 cards
    *
    * @returns `SrsCardState` object
    */
-  private toSrsCardState(card: Card): SrsCardState {
+  private toSrsCardState<T extends Card | Fsrs6Card>(
+    card: T,
+    modelVersion: SrsModelVersion,
+    stabilityFast: number | null
+  ): SrsCardState {
     return {
       dueAt: card.dueAt.toISOString(),
       stability: card.stability,
+      stabilityFast,
       difficulty: card.difficulty,
       scheduledDays: card.scheduledDays,
       learningStep: card.learningStep,
@@ -473,7 +439,96 @@ export class SrsService {
       // the numeric values of the ts-fsrs `State` enum map 1:1 to `SrsState`
       state: card.state as number as SrsState,
       scheduleStatus: card.scheduleStatus as SrsScheduleStatus,
-      lastReviewAt: card.lastReviewAt ? card.lastReviewAt.toISOString() : null
+      lastReviewAt: card.lastReviewAt ? card.lastReviewAt.toISOString() : null,
+      modelVersion
+    };
+  }
+
+  private revlogToStateData<T extends Revlog | Fsrs6Revlog>(
+    revlog: T,
+    modelVersion: SrsModelVersion,
+    stabilityFast: number | null
+  ): RevlogStateData {
+    return {
+      state: revlog.state as number,
+      scheduleStatus: revlog.scheduleStatus,
+      dueAt: revlog.dueAt,
+      lastReviewAt: revlog.lastReviewAt,
+      reviewTime: revlog.reviewTime,
+      stability: revlog.stability,
+      stabilityFast,
+      difficulty: revlog.difficulty,
+      scheduledDays: revlog.scheduledDays,
+      learningStep: revlog.learningStep,
+      modelVersion
+    };
+  }
+
+  private queueCardState(cardId: string, state: PrismaCardSrsState | undefined, now: Date): { srs: SrsCardState, due: Date } {
+    if (!state) {
+      // cards without a persisted state are treated as FSRS-7 new cards
+      const fsrsCard = schedulerDefinition.schema.card.parse({
+        cardId,
+        dueAt: now,
+        lastReviewAt: null,
+        stability: 0,
+        stabilityFast: 0,
+        difficulty: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        reps: 0,
+        lapses: 0,
+        state: State.New,
+        scheduleStatus: "new"
+      });
+
+      return { srs: this.toSrsCardState(fsrsCard, FSRS7_MODEL_VERSION, fsrsCard.stabilityFast), due: fsrsCard.dueAt };
+    }
+
+    if (state.modelVersion === FSRS7_MODEL_VERSION) {
+      const fsrsCard = this.rowToFsrs7Card(state);
+      return { srs: this.toSrsCardState(fsrsCard, FSRS7_MODEL_VERSION, fsrsCard.stabilityFast), due: fsrsCard.dueAt };
+    }
+
+    const fsrsCard = this.rowToFsrs6Card(state);
+    return { srs: this.toSrsCardState(fsrsCard, FSRS6_MODEL_VERSION, null), due: fsrsCard.dueAt };
+  }
+
+  private reviewFsrs7Card(
+    user: SrsUserConfig,
+    cardId: string,
+    stateRow: PrismaCardSrsState | null,
+    rating: SrsRating,
+    now: Date
+  ): ReviewOutcome {
+    const scheduler = this.buildFsrs7Scheduler(user);
+    const currentCard = stateRow ? this.rowToFsrs7Card(stateRow) : scheduler.newCard({ now, cardId });
+    const { card, revlog } = scheduler.review({ card: currentCard, now, grade: this.toGrade(rating) });
+
+    return {
+      srsState: this.toSrsCardState(card, FSRS7_MODEL_VERSION, card.stabilityFast),
+      stateData: this.fsrsCardToStateData(card, FSRS7_MODEL_VERSION, card.stabilityFast),
+      revlogData: this.revlogToStateData(revlog, FSRS7_MODEL_VERSION, revlog.stabilityFast)
+    };
+  }
+
+  private reviewFsrs6Card(
+    user: SrsUserConfig,
+    stateRow: PrismaCardSrsState,
+    rating: SrsRating,
+    now: Date
+  ): ReviewOutcome {
+    const scheduler = this.buildFsrs6Scheduler(user);
+    const { card, revlog } = scheduler.review({
+      card: this.rowToFsrs6Card(stateRow),
+      now,
+      grade: this.toGrade(rating)
+    });
+
+    return {
+      srsState: this.toSrsCardState(card, FSRS6_MODEL_VERSION, null),
+      stateData: this.fsrsCardToStateData(card, FSRS6_MODEL_VERSION, null),
+      revlogData: this.revlogToStateData(revlog, FSRS6_MODEL_VERSION, null)
     };
   }
 
@@ -486,7 +541,13 @@ export class SrsService {
    * @returns ts-fsrs `Grade`
    */
   private toGrade(rating: SrsRating): Grade {
-    return rating as number as Grade;
+    switch (rating) {
+      case SrsRating.Again: return Rating.Again;
+      case SrsRating.Hard: return Rating.Hard;
+      case SrsRating.Good: return Rating.Good;
+      case SrsRating.Easy: return Rating.Easy;
+      default: return rating as number as Grade;
+    }
   }
 
   /**
@@ -565,28 +626,12 @@ export class SrsService {
     // date, drawn once per card so that the sort comparator stays consistent
     const cardMap = new Map<string, { card: PrismaCard, srs: SrsCardState, due: Date, shuffle: number }>();
     for (const card of uniqueCards) {
-      // cards without a persisted state are treated as new cards
-      const state = srsStateMap.get(card.id);
-      const fsrsCard = state
-        ? this.rowToFsrsCard(state)
-        : schedulerDefinition.schema.card.parse({
-          cardId: card.id,
-          dueAt: now,
-          lastReviewAt: null,
-          stability: 0,
-          difficulty: 0,
-          scheduledDays: 0,
-          learningStep: 0,
-          reps: 0,
-          lapses: 0,
-          state: State.New,
-          scheduleStatus: "new"
-        });
+      const { srs, due } = this.queueCardState(card.id, srsStateMap.get(card.id), now);
 
       cardMap.set(card.id, {
         card,
-        srs: this.toSrsCardState(fsrsCard),
-        due: fsrsCard.dueAt,
+        srs,
+        due,
         shuffle: Math.random()
       });
     }
@@ -664,8 +709,6 @@ export class SrsService {
     });
     if (!user) return null;
 
-    const scheduler = this.buildScheduler(user);
-
     const stateRow = await this.prisma.cardSrsState.findUnique({
       where: {
         userId_cardId: {
@@ -674,11 +717,10 @@ export class SrsService {
         }
       }
     });
-    const currentCard = stateRow ? this.rowToFsrsCard(stateRow) : scheduler.newCard({ now, cardId });
 
-    const result = scheduler.review({ card: currentCard, now, grade: this.toGrade(rating) });
-
-    const srsState = this.toSrsCardState(result.card);
+    const outcome = stateRow && stateRow.modelVersion !== FSRS7_MODEL_VERSION
+      ? this.reviewFsrs6Card(user, stateRow, rating, now)
+      : this.reviewFsrs7Card(user, cardId, stateRow, rating, now);
 
     // persist the new card state and store the review log within a transaction,
     // so that the history always matches the stored state
@@ -693,9 +735,9 @@ export class SrsService {
         create: {
           userId,
           cardId,
-          ...this.fsrsCardToStateData(result.card)
+          ...outcome.stateData
         },
-        update: this.fsrsCardToStateData(result.card)
+        update: outcome.stateData
       }),
       this.prisma.cardSrsReviewLog.create({
         data: {
@@ -703,15 +745,7 @@ export class SrsService {
           cardId,
           setId: card.setId,
           rating,
-          state: result.revlog.state as number,
-          scheduleStatus: result.revlog.scheduleStatus,
-          dueAt: result.revlog.dueAt,
-          lastReviewAt: result.revlog.lastReviewAt,
-          reviewTime: result.revlog.reviewTime,
-          stability: result.revlog.stability,
-          difficulty: result.revlog.difficulty,
-          scheduledDays: result.revlog.scheduledDays,
-          learningStep: result.revlog.learningStep
+          ...outcome.revlogData
         }
       })
     ]);
@@ -719,7 +753,7 @@ export class SrsService {
     return {
       cardId: card.id,
       rating,
-      srs: srsState
+      srs: outcome.srsState
     };
   }
 
@@ -772,6 +806,7 @@ export class SrsService {
         againCount: 0,
         hardCount: 0,
         goodCount: 0,
+        easyCount: 0,
         history: []
       });
     }
@@ -800,6 +835,7 @@ export class SrsService {
           againCount: 0,
           hardCount: 0,
           goodCount: 0,
+          easyCount: 0,
           history: []
         };
         info.set(log.cardId, entry);
@@ -808,7 +844,8 @@ export class SrsService {
       entry.totalReviews++;
       if (log.rating === SrsRating.Again) entry.againCount++;
       else if (log.rating === SrsRating.Hard) entry.hardCount++;
-      else entry.goodCount++;
+      else if (log.rating === SrsRating.Good) entry.goodCount++;
+      else if (log.rating === SrsRating.Easy) entry.easyCount++;
 
       entry.lastReviewAt = log.reviewTime.toISOString();
       entry.history.push({
@@ -839,6 +876,7 @@ export class SrsService {
         againCount: 0,
         hardCount: 0,
         goodCount: 0,
+        easyCount: 0,
         history: []
       });
     }

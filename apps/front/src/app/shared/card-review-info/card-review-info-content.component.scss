@@ -127,6 +127,10 @@
   animation-delay: 0.12s;
 }
 
+.legend-row:nth-child(4) > * {
+  animation-delay: 0.18s;
+}
+
 // Right-aligned so that the times and percentage indicators of every rating
 // fall in line vertically; tabular figures keep equal amounts the same width
 .legend-count,
@@ -240,6 +244,10 @@
 
 .good {
   background-color: var(--bs-success);
+}
+
+.easy {
+  background-color: var(--bs-info);
 }
 
 .history-capped {

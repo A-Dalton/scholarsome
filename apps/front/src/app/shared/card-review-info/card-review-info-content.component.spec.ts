@@ -16,7 +16,8 @@ describe("CardReviewInfoContentComponent", () => {
     totalReviews: 4,
     againCount: 1,
     hardCount: 1,
-    goodCount: 2,
+    goodCount: 1,
+    easyCount: 1,
     history: [
       {
         rating: SrsRating.Again,
@@ -51,6 +52,7 @@ describe("CardReviewInfoContentComponent", () => {
     againCount: 0,
     hardCount: 0,
     goodCount: 0,
+    easyCount: 0,
     history: []
   };
 
@@ -127,11 +129,57 @@ describe("CardReviewInfoContentComponent", () => {
   it("shows the amount and percentage of each rating within the legend", () => {
     const fixture = render(dueSoon);
 
+    const labels = Array.from(fixture.nativeElement.querySelectorAll(".legend-label")) as HTMLElement[];
     const counts = Array.from(fixture.nativeElement.querySelectorAll(".legend-count")) as HTMLElement[];
     const percents = Array.from(fixture.nativeElement.querySelectorAll(".legend-percent")) as HTMLElement[];
 
-    expect(counts.map((count) => (count.textContent ?? "").trim())).toEqual(["1×", "1×", "2×"]);
-    expect(percents.map((percent) => (percent.textContent ?? "").trim())).toEqual(["25%", "25%", "50%"]);
+    expect(labels.map((label) => (label.textContent ?? "").trim())).toEqual([
+      "Don't know",
+      "Took a while",
+      "Got it",
+      "Easy"
+    ]);
+    expect(counts.map((count) => (count.textContent ?? "").trim())).toEqual(["1×", "1×", "1×", "1×"]);
+    expect(percents.map((percent) => (percent.textContent ?? "").trim())).toEqual(["25%", "25%", "25%", "25%"]);
+  });
+
+  it("shows the easy segment, class and label for an Easy rating", () => {
+    const easyInfo: SrsCardReviewInfo = {
+      ...dueSoon,
+      totalReviews: 1,
+      againCount: 0,
+      hardCount: 0,
+      goodCount: 0,
+      easyCount: 1,
+      history: [
+        {
+          rating: SrsRating.Easy,
+          state: SrsState.Review,
+          scheduleStatus: "review",
+          reviewTime: "2026-09-08T12:30:00.000Z",
+          dueAt: "2026-09-15T12:30:00.000Z",
+          lastReviewAt: "2026-09-01T12:30:00.000Z",
+          scheduledDays: 7
+        }
+      ]
+    };
+    const fixture = render(easyInfo);
+
+    const segment = fixture.nativeElement.querySelector(".rating-segment.easy") as HTMLElement | null;
+    expect(segment).not.toBeNull();
+
+    const legend = Array.from(fixture.nativeElement.querySelectorAll(".legend-label")) as HTMLElement[];
+    expect(legend.map((label) => (label.textContent ?? "").trim())).toEqual([
+      "Don't know",
+      "Took a while",
+      "Got it",
+      "Easy"
+    ]);
+
+    const bar = fixture.nativeElement.querySelector(".history-bar") as HTMLElement | null;
+    expect(bar?.classList.contains("easy")).toBe(true);
+    expect(bar?.title).toContain("Easy");
+    expect(bar?.title).toContain("back in 7 days");
   });
 
   it("shows one bar per review with the rating and schedule of the review as tooltip", () => {
